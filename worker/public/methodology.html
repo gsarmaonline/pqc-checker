@@ -62,7 +62,7 @@
   <div class="callout warn">
   <ul>
     <li>It tests what the server <b>offers</b> to a generic client, not what your real users negotiate. CDNs and load balancers may answer differently by region, SNI or client.</li>
-        <li>Sites proxied by Cloudflare can’t be reached by raw socket from a Worker, so they are probed through a container tunnel. Results for those describe Cloudflare’s edge, not the origin behind it.</li>
+    <li>Sites proxied by Cloudflare can’t be reached by raw socket from a Worker, so those probes are relayed through a small Cloudflare Container instead (the first scan after idle can take a few seconds longer). For these sites you are measuring Cloudflare’s edge, not the origin server behind it.</li>
     <li>It doesn’t look inside applications: code, libraries, stored data and encryption at rest are out of scope for a black-box check.</li>
     <li>QUIC/HTTP/3 and IPsec/IKE aren’t probed (they need UDP).</li>
   </ul></div>

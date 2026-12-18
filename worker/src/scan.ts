@@ -71,7 +71,7 @@ export async function runScan(env: Env, protocol: Proto, host: string, port: num
     }),
   ]);
   if (!raw.reachable) {
-    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: `Could not connect: ${(raw as any).connect_error ?? (raw as any).error ?? "no response"}`, hint: /Cloudflare/.test(String((raw as any).connect_error ?? "")) ? "Run the open-source CLI from your own machine to test hosts behind Cloudflare." : "Check the port is open and not firewalled to Cloudflare\u2019s network.", dnssec, error: (raw as any).connect_error ?? (raw as any).error, dns: dnsctx, findings: [], scanned_at: new Date().toISOString() };
+    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: `Could not connect: ${(raw as any).connect_error ?? (raw as any).error ?? "no response"}`, hint: /Cloudflare/.test(String((raw as any).connect_error ?? "")) ? "Cloudflare-proxied host and the container relay failed. Run the open-source CLI from your own machine." : "Check the port is open and not firewalled to Cloudflare\u2019s network.", dnssec, error: (raw as any).connect_error ?? (raw as any).error, dns: dnsctx, findings: [], scanned_at: new Date().toISOString() };
     if (opts.job) await persist(env, dead, opts.job);
     return dead;
   }
