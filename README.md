@@ -1,6 +1,6 @@
 # pqc-checker
 
-A **black-box** post-quantum cryptography (PQC) readiness checker for apps and machines.
+A **black-box** post-quantum cryptography (PQC) readiness checker for apps and machines. A [Write Ahead Labs](https://writeaheadlabs.com) project.
 
 Point it at a hostname. It probes the network services from the outside — no agent, no credentials, no access to the target — and tells you whether they can negotiate quantum-resistant key exchange, or whether the traffic is exposed to **harvest-now-decrypt-later** attacks.
 
@@ -59,7 +59,7 @@ This makes it usable as a CI gate or cron check.
 
 ## Hosted app (Cloudflare Workers)
 
-`worker/` is a full web app and JSON API built on the Cloudflare stack. Live at https://pqc.gsarma.com.
+`worker/` is a full web app and JSON API built on the Cloudflare stack. Live at https://pqc.writeaheadlabs.com (also https://pqc.gsarma.com).
 
 | Piece | Cloudflare product |
 |-------|--------------------|
