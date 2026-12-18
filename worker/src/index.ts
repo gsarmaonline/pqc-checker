@@ -19,7 +19,7 @@ async function scan(env: Env, protocol: "tls" | "ssh", host: string, port: numbe
   const hit = await env.CACHE.get(key, "json");
   if (hit) return { ...(hit as object), cached: true };
   const r = protocol === "tls" ? await checkTLS(host, port) : await checkSSH(host, port);
-  if (!r.reachable) return { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: "no response (or blocked by the platform)" };
+  if (!r.reachable) return { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: "no response (or blocked by the platform)", error: (r as { error?: string }).error };
   const v = protocol === "tls" ? verdictTLS(r as any) : verdictSSH(r as any);
   const result = { ...r, ...v, scanned_at: new Date().toISOString() };
   await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: CACHE_TTL });

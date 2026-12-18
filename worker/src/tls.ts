@@ -1,5 +1,5 @@
 import { connect } from "cloudflare:sockets";
-import { readExact, pool } from "./net";
+import { BufReader, pool } from "./net";
 
 export const HRR_RANDOM = "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c";
 
@@ -74,10 +74,10 @@ export async function probeGroup(host: string, port: number, group: number, time
     const w = socket.writable.getWriter();
     await w.write(buildClientHello(host, group));
     w.releaseLock();
-    const reader = socket.readable.getReader();
-    const head = await readExact(reader, 5, timeoutMs);
+    const reader = new BufReader(socket.readable.getReader());
+    const head = await reader.read(5, timeoutMs);
     const len = (head[3] << 8) | head[4];
-    const body = await readExact(reader, Math.min(len, 16384), timeoutMs);
+    const body = await reader.read(Math.min(len, 16384), timeoutMs);
     const r = parseResponse(cat(head, body));
     return r.kind === "hrr" && r.group === group ? "supported" : "unsupported";
   } catch {
