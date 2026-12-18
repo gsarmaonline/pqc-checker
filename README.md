@@ -22,7 +22,7 @@ Zero dependencies. Pure Python 3.9+ standard library.
 ## Install
 
 ```sh
-pip install git+https://github.com/<you>/pqc-checker.git
+pip install git+https://github.com/gsarmaonline/pqc-checker.git
 # or run from a checkout
 PYTHONPATH=src python3 -m pqc_checker --help
 ```
