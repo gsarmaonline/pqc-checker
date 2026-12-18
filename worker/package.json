@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy -c wrangler.deploy.jsonc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "wrangler d1 migrations apply pqc-checker --remote",
+    "db:migrate": "wrangler d1 migrations apply pqc-checker --remote -c wrangler.deploy.jsonc",
     "db:migrate:local": "wrangler d1 migrations apply pqc-checker --local"
   },
   "devDependencies": {
