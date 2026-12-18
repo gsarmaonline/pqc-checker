@@ -12,11 +12,21 @@ export interface SocketLike {
 export async function tunnelDial(env: TunnelEnv, host: string, port: number, ms = 20000): Promise<SocketLike> {
   if (!env.TUNNEL) throw new Error("container tunnel not configured");
   const { getContainer } = await import("@cloudflare/containers");
-  const res = await getContainer(env.TUNNEL, "main").fetch(
-    new Request(`http://tunnel/?host=${encodeURIComponent(host)}&port=${port}`, { headers: { Upgrade: "websocket" } }),
-  );
-  const ws = res.webSocket;
-  if (!ws) throw new Error("tunnel upgrade failed");
+  // A cold container isn't ready for the first few seconds, so the upgrade can fail; retry briefly.
+  const deadline = Date.now() + ms;
+  let ws: WebSocket | null = null;
+  for (let i = 0; !ws; i++) {
+    try {
+      const res = await getContainer(env.TUNNEL, "main").fetch(
+        new Request(`http://tunnel/?host=${encodeURIComponent(host)}&port=${port}`, { headers: { Upgrade: "websocket" } }),
+      );
+      ws = res.webSocket;
+    } catch { /* not ready yet */ }
+    if (!ws) {
+      if (Date.now() + 2000 > deadline) throw new Error("tunnel upgrade failed");
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
   ws.accept();
 
   let ctrl!: ReadableStreamDefaultController<Uint8Array>;
