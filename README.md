@@ -75,8 +75,9 @@ Deploy:
 
 ```sh
 cd worker && npm install
-npx wrangler d1 create pqc-checker              # put database_id in wrangler.jsonc
-npx wrangler kv namespace create CACHE          # put id in wrangler.jsonc
+cp wrangler.jsonc wrangler.deploy.jsonc        # git-ignored; real IDs go here, never in wrangler.jsonc
+npx wrangler d1 create pqc-checker              # put database_id in wrangler.deploy.jsonc
+npx wrangler kv namespace create CACHE          # put id in wrangler.deploy.jsonc
 npm run db:migrate
 npm run deploy
 ```
