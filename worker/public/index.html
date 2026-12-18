@@ -126,7 +126,7 @@ $('f').onsubmit=async e=>{
       else if(ev.type==='done'){$('dspin').remove();$('dmsg').textContent=`${counts.open} open · ${counts.closed} closed · ${counts.filtered} no response · ${((Date.now()-t0)/1000).toFixed(1)}s`}
     });
     if(error){$('sum').innerHTML=`<span class="pill VULNERABLE">${esc(error)}</span>`;return}
-    if(!jobs.length){$('sum').innerHTML=counts.blocked?'<b>This host looks like it is behind Cloudflare.</b> A Cloudflare Worker cannot open raw connections to Cloudflare-proxied addresses, so this web app cannot probe it. Run the <a href="https://github.com/gsarmaonline/pqc-checker">open-source CLI</a> from your own machine instead.':'No common TLS, SSH or mail ports accepted a connection. Try a specific protocol and port above.';return}
+    if(!jobs.length){$('sum').innerHTML=counts.blocked?'<b>This host looks like it is behind Cloudflare.</b> Workers cannot open raw connections to Cloudflare-proxied addresses, and our container relay could not reach it either. Run the <a href="https://github.com/gsarmaonline/pqc-checker">open-source CLI</a> from your own machine instead.':'No common TLS, SSH or mail ports accepted a connection. Try a specific protocol and port above.';return}
     await Promise.all(jobs);
     const ok=collected.filter(d=>d.reachable!==false&&d.verdict);
     if(!ok.length){$('sum').innerHTML='Services were open but none completed a handshake we could read.';return}

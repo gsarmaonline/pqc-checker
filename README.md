@@ -64,6 +64,7 @@ This makes it usable as a CI gate or cron check.
 | Piece | Cloudflare product |
 |-------|--------------------|
 | Raw TCP probes (TLS ClientHello / SSH KEXINIT / STARTTLS) | Workers + `cloudflare:sockets` |
+| Raw TCP to Cloudflare-proxied hosts (Workers can't dial them) | Containers: a WebSocket-to-TCP relay (`worker/container/`), used automatically as a fallback |
 | Web UI + explainer content | Workers Static Assets |
 | Scan history, watchlist, change events, jobs | D1 |
 | 10-minute result cache | Workers KV |
@@ -128,7 +129,7 @@ npm run deploy
 
 Secrets live only in Worker secrets and git-ignored local files (`.admin-token`, `.dev.vars`, `wrangler.deploy.jsonc`).
 
-Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts (those report unreachable; use the CLI), port 25 is blocked, and only a fixed port allowlist is permitted. Private/internal addresses are rejected. Header-based CDN detection is deliberately omitted: a Worker's outbound `fetch()` doesn't return trustworthy origin headers. The Python CLI covers key exchange only; the extra checks above are Worker-only for now.
+Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts, so those are relayed through a Container (results then describe Cloudflare's edge, not the origin; the CLI is the fallback if the relay fails), port 25 is blocked, and only a fixed port allowlist is permitted. Private/internal addresses are rejected. Header-based CDN detection is deliberately omitted: a Worker's outbound `fetch()` doesn't return trustworthy origin headers. The Python CLI covers key exchange only; the extra checks above are Worker-only for now.
 
 ## Scope and limitations
 

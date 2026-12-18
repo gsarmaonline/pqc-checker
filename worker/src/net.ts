@@ -83,7 +83,7 @@ export async function dial(host: string, port: number, ms = CONNECT_TIMEOUT_MS):
 export function describeError(e: unknown): { state: "closed" | "filtered" | "blocked" | "error"; text: string } {
   const m = String((e as Error)?.message ?? e);
   if (/proxy request failed|cannot connect to the specified address/i.test(m))
-    return { state: "blocked", text: "Workers cannot open raw connections to this address. It is most likely behind Cloudflare, which a Worker can't reach by socket (use the CLI for these hosts)" };
+    return { state: "blocked", text: "Workers cannot open raw connections to this address. It is most likely behind Cloudflare, which a Worker can't reach by socket (and the container relay failed or is not configured; use the CLI)" };
   if (/timeout|timed out/i.test(m)) return { state: "filtered", text: `no response within ${CONNECT_TIMEOUT_MS / 1000}s (filtered, firewalled, or blocked from Workers)` };
   if (/refused|reset|closed/i.test(m)) return { state: "closed", text: "connection refused (port closed)" };
   return { state: "error", text: m.replace(/^Error:\s*/, "").slice(0, 120) };
