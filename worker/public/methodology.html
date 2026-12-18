@@ -25,13 +25,19 @@
   <div class="tablewrap"><table>
   <tr><th>Check</th><th>How</th><th>Why it matters</th></tr>
   <tr><td><b>TLS key-exchange groups</b></td><td>One-group-at-a-time ClientHellos: X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM768/1024, the old Kyber draft, plus classical X25519 and P-256.</td><td>Decides if recorded traffic is protected against harvest-now-decrypt-later. <b>60% of the score.</b></td></tr>
+  <tr><td><b>End-to-end hybrid handshake</b></td><td>A real TLS 1.3 handshake offering an <code>X25519MLKEM768</code> key share. We decapsulate the ML-KEM ciphertext, derive the handshake keys, decrypt the server’s flight and verify its Finished message. We do not validate the certificate chain.</td><td>Proves the post-quantum exchange works, not just that it is advertised. Also detects firewalls/WAFs that drop the ~1.4&nbsp;KB hybrid ClientHello: a failed PQ handshake next to a working classical one downgrades the verdict to PARTIAL.</td></tr>
+  <tr><td><b>Group preference</b></td><td>Handshakes offering both classical and hybrid groups, in both orders.</td><td>A server that supports PQ but prefers X25519 protects almost nobody. Results: <code>pq</code>, <code>client-order</code> (fine for modern clients) or <code>classical</code> (−25 points).</td></tr>
   <tr><td><b>TLS versions</b></td><td>Handshake attempts at TLS 1.0, 1.1, 1.2 and 1.3.</td><td>PQ key exchange needs TLS 1.3. TLS 1.0/1.1 are deprecated.</td></tr>
   <tr><td><b>Cipher hygiene</b></td><td>Offer only 3DES/RC4, then only static-RSA suites, and see if the server accepts them.</td><td>Weak ciphers and no forward secrecy undermine everything else.</td></tr>
-  <tr><td><b>Certificate chain</b></td><td>Read the Certificate message of a TLS 1.2 handshake: signature algorithm, key type and size, validity, issuer.</td><td>Shows if authentication is classical (RSA/ECDSA) or post-quantum (ML-DSA/SLH-DSA); flags SHA-1, short RSA keys, expiry.</td></tr>
+  <tr><td><b>Certificate chain</b></td><td>Read from the encrypted Certificate message of the TLS 1.3 handshake (so TLS 1.3-only servers work), falling back to TLS 1.2: signature algorithm, key type and size, validity and total lifetime, issuer.</td><td>Shows if authentication is classical (RSA/ECDSA) or post-quantum (ML-DSA/SLH-DSA); flags SHA-1, short RSA keys, expiry.</td></tr>
   <tr><td><b>SSH key exchange</b></td><td>Parse the KEXINIT list for <code>mlkem768x25519-sha256</code>, <code>sntrup761x25519-sha512</code> and others.</td><td>Same harvest-now-decrypt-later risk for admin sessions and file transfers.</td></tr>
   <tr><td><b>SSH host keys, ciphers, MACs</b></td><td>Same KEXINIT message.</td><td>Classical vs PQ host keys, and weak legacy algorithms.</td></tr>
   <tr><td><b>Mail (STARTTLS)</b></td><td>SMTP 587, IMAP 143, POP3 110: we issue STARTTLS, then run the TLS checks. Ports 465/993/995 are checked as implicit TLS.</td><td>Mail transport often carries long-lived sensitive data.</td></tr>
+  <tr><td><b>SSH software</b></td><td>OpenSSH version from the banner and the <code>kex-strict-s-v00@openssh.com</code> marker.</td><td>9.0 made sntrup761 the default, 9.9 added ML-KEM, 10.0 made it the default. Strict KEX is the Terrapin fix. Distributions backport, so the offered algorithms win over the version.</td></tr>
+  <tr><td><b>Other protocols</b></td><td>LDAP (STARTTLS 389, LDAPS 636), PostgreSQL (SSLRequest), XMPP (STARTTLS), MQTT 8883 and AMQP 5671 (implicit TLS).</td><td>Databases, directories and message brokers carry long-lived sensitive data.</td></tr>
+  <tr><td><b>DNS context</b></td><td>CNAME/NS chain (CloudFront, Fastly, Akamai, …), HTTPS records (HTTP/3, ECH), DANE TLSA, and for mail MTA-STS and TLS-RPT, via DNS-over-HTTPS.</td><td>Tells you when a result describes a CDN’s edge rather than your origin, and shows mail downgrade protection. Informational, not scored.</td></tr>
   <tr><td><b>DNSSEC</b></td><td>DNS-over-HTTPS lookups for DNSKEY and the validation flag.</td><td>Informational: DNSSEC signatures are classical today. Not scored.</td></tr>
+  <tr><td><b>Compliance rows</b></td><td>Observed posture mapped to NSA CNSA 2.0 (ML-KEM-1024, AES-256, ML-DSA-87), NIST IR 8547 (deprecate after 2030, disallow after 2035), the EU coordinated roadmap (2026 / 2030 / 2035) and UK NCSC (2028 / 2031 / 2035).</td><td>Not scored. “CNSA 2.0 style” is an indication, not a certification; verify dates against the linked sources.</td></tr>
   </table></div>
   <p class="mut">Results are available in the page and as <b>CSV</b>, <b>SARIF</b> (for code-scanning tools) and <b>CBOM</b> (CycloneDX cryptographic bill of materials).</p>
 </section>
@@ -45,6 +51,7 @@
   <ul>
     <li><b>Verdict.</b> <span class="READY">READY</span>: a hybrid or pure PQ key exchange can be negotiated. <span class="PARTIAL">PARTIAL</span>: only the deprecated Kyber draft group. <span class="VULNERABLE">VULNERABLE</span>: classical key exchange only.</li>
     <li><b>Grade.</b> A ≥ 85 · B ≥ 70 · C ≥ 50 · D ≥ 30 · otherwise F.</li>
+    <li><b>Handshake adjustments.</b> If the hybrid group is advertised but a real handshake fails while the classical baseline works: −30 and PARTIAL. If the server prefers classical groups even when the hybrid is listed first: −25 and PARTIAL.</li>
     <li><b>Certificates.</b> A post-quantum certificate earns 15; a sound classical one earns 5. Because PQ certificates barely exist yet, even a fully modern server tops out around <b>A (90)</b>. That’s the honest state of the ecosystem today.</li>
     <li><b>All services.</b> The overall result is the <i>weakest</i> service found, because an attacker will pick that one.</li>
   </ul>
@@ -55,7 +62,6 @@
   <div class="callout warn">
   <ul>
     <li>It tests what the server <b>offers</b> to a generic client, not what your real users negotiate. CDNs and load balancers may answer differently by region, SNI or client.</li>
-    <li>Servers that speak only TLS 1.3 encrypt their certificate, so we can’t read it and score it as classical.</li>
     <li>Sites proxied by Cloudflare can’t be reached by raw socket from a Worker, so those probes are relayed through a small Cloudflare Container instead (the first scan after idle can take a few seconds longer). For these sites you are measuring Cloudflare’s edge, not the origin server behind it.</li>
     <li>It doesn’t look inside applications: code, libraries, stored data and encryption at rest are out of scope for a black-box check.</li>
     <li>QUIC/HTTP/3 and IPsec/IKE aren’t probed (they need UDP).</li>

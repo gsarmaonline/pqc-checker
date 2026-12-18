@@ -1,5 +1,6 @@
 import { Progress, Session, StartTLS, cat, describeError, dial, openSession, pool } from "./net";
 import { CertInfo, parseCert, sha256hex } from "./x509";
+import { G_X25519, G_X25519_MLKEM768, HandshakeResult, tls13Handshake } from "./tls13";
 
 export const HRR_RANDOM = "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c";
 
@@ -161,6 +162,21 @@ async function legacyFlight(host: string, port: number, version: number, suites:
   } catch { return { accepted: false, certs: [], error: true }; } finally { await s.close(); }
 }
 
+export interface HsSummary {
+  status: string; group?: string; cipher?: string; finished_verified: boolean; client_hello_bytes: number; ms: number; detail?: string; alert?: number; retried?: boolean;
+}
+export interface HandshakeReport {
+  /** Baseline full TLS 1.3 handshake offering only classical X25519 (small ClientHello). */
+  classical: HsSummary | null;
+  /** Full handshake offering only the X25519MLKEM768 hybrid (large ClientHello, ~1.4 KB). */
+  pq: HsSummary | null;
+  /** Which group the server picks when offered both. */
+  preference: { outcome: "pq" | "client-order" | "classical" | "unknown"; detail: string } | null;
+  /** True when the small handshake works but the large PQ ClientHello is dropped/reset (middlebox suspected). */
+  large_hello_blocked: boolean;
+  sig_scheme?: string;
+}
+
 export interface TLSResult {
   protocol: string; starttls?: StartTLS; host: string; port: number; reachable: boolean; tls13: boolean;
   supported_groups: string[]; pq_groups: string[]; legacy_groups: string[];
@@ -168,8 +184,28 @@ export interface TLSResult {
   weak: { legacy_ciphers: boolean; no_forward_secrecy: boolean };
   tls12_cipher?: string;
   certs: CertInfo[];
+  cert_source?: "tls1.3" | "tls1.2";
+  handshake?: HandshakeReport;
   connect_error?: string;
 }
+
+const SIG_NAMES: Record<number, string> = {
+  0x0403: "ecdsa_secp256r1_sha256", 0x0503: "ecdsa_secp384r1_sha384", 0x0603: "ecdsa_secp521r1_sha512", 0x0807: "ed25519", 0x0808: "ed448",
+  0x0804: "rsa_pss_rsae_sha256", 0x0805: "rsa_pss_rsae_sha384", 0x0806: "rsa_pss_rsae_sha512",
+  0x0809: "rsa_pss_pss_sha256", 0x080a: "rsa_pss_pss_sha384", 0x080b: "rsa_pss_pss_sha512", 0x0401: "rsa_pkcs1_sha256", 0x0501: "rsa_pkcs1_sha384",
+};
+
+async function runHandshake(host: string, port: number, t: number, st: StartTLS | undefined, groups: number[], shares: number[]): Promise<HandshakeResult> {
+  const s = await open(host, port, t, st);
+  const fail: HandshakeResult = { status: "error", finished_verified: false, certs: [], client_hello_bytes: 0, server_flight_bytes: 0, ms: 0, detail: "could not open connection" };
+  if (!s) return fail;
+  try { return await tls13Handshake(s, host, { groups, shares, timeoutMs: t }); } finally { await s.close(); }
+}
+
+const summarize = (r: HandshakeResult): HsSummary => ({
+  status: r.status, group: r.group !== undefined ? GROUPS[r.group]?.[0] ?? `0x${r.group.toString(16)}` : undefined, cipher: r.cipher,
+  finished_verified: r.finished_verified, client_hello_bytes: r.client_hello_bytes, ms: r.ms, detail: r.detail, alert: r.alert,
+});
 
 const VNAME: Record<number, string> = { 0x0301: "TLS 1.0", 0x0302: "TLS 1.1", 0x0303: "TLS 1.2" };
 
@@ -211,12 +247,63 @@ export async function checkTLS(host: string, port = 443, timeoutMs = 5000, start
   const [v10, v11, v12, weak, rsa] = res.slice(ids.length) as Flight[];
   const supported = ids.filter((_, i) => gres[i] === "supported");
   const kind = (g: number) => GROUPS[g][1];
+
+  // --- Full TLS 1.3 handshakes: end-to-end PQ proof, group preference, and certificates on TLS 1.3-only servers.
+  let handshake: HandshakeReport | undefined;
+  let hsCerts: Uint8Array[] = [];
+  if (supported.length) {
+    const pqAdvertised = supported.includes(G_X25519_MLKEM768);
+    const log = (label: string, r: HandshakeResult) => {
+      const ok = r.status === "complete";
+      progress(`Handshake · ${label} → ${ok ? `completed (${GROUPS[r.group!]?.[0] ?? "?"}, ${r.cipher}, Finished verified, ${r.ms} ms)` : `${r.status}${r.detail ? ": " + r.detail : ""}${r.alert !== undefined ? " (alert " + r.alert + ")" : ""}`}`, ok ? "ok" : "warn");
+    };
+    const hsTasks: (() => Promise<HandshakeResult>)[] = [
+      async () => { const r = await runHandshake(host, port, timeoutMs, starttls, [G_X25519], [G_X25519]); log("classical X25519 (baseline)", r); return r; },
+    ];
+    if (pqAdvertised) {
+      hsTasks.push(
+        async () => {
+          let r = await runHandshake(host, port, timeoutMs, starttls, [G_X25519_MLKEM768], [G_X25519_MLKEM768]);
+          let retried = false;
+          if (r.status === "timeout" || r.status === "closed") { retried = true; r = await runHandshake(host, port, timeoutMs, starttls, [G_X25519_MLKEM768], [G_X25519_MLKEM768]); }
+          log(`hybrid X25519MLKEM768 (${r.client_hello_bytes}-byte ClientHello${retried ? ", retried" : ""})`, r);
+          return Object.assign(r, { retried });
+        },
+        async () => { const r = await runHandshake(host, port, timeoutMs, starttls, [G_X25519, G_X25519_MLKEM768], [G_X25519, G_X25519_MLKEM768]); log("both groups offered, classical listed first", r); return r; },
+      );
+    }
+    const [hc, hp, ha] = await pool(hsTasks, 3, (f) => f());
+    let preference: HandshakeReport["preference"] = null;
+    if (pqAdvertised && ha) {
+      if (ha.status === "complete" && ha.group === G_X25519_MLKEM768) preference = { outcome: "pq", detail: "Picks the hybrid group even when the client lists classical X25519 first." };
+      else if (ha.status === "complete") {
+        const hb = await runHandshake(host, port, timeoutMs, starttls, [G_X25519_MLKEM768, G_X25519], [G_X25519_MLKEM768, G_X25519]);
+        log("both groups offered, hybrid listed first", hb);
+        if (hb.status === "complete" && hb.group === G_X25519_MLKEM768) preference = { outcome: "client-order", detail: "Follows the client's order: clients that list the hybrid first (current browsers, OpenSSL 3.5+) get it; others get classical." };
+        else if (hb.status === "complete") preference = { outcome: "classical", detail: "Picks classical X25519 even when the client lists the hybrid first, so most clients are NOT protected." };
+        else preference = { outcome: "unknown", detail: `Second preference probe ended with ${hb.status}.` };
+      } else preference = { outcome: "unknown", detail: `Preference probe ended with ${ha.status}.` };
+      progress(`Group preference · ${preference.outcome}${preference.outcome === "classical" ? " ✗ server prefers classical" : preference.outcome === "pq" ? " ✓ server prefers post-quantum" : ""}`, preference.outcome === "classical" ? "bad" : preference.outcome === "unknown" ? "info" : "ok");
+    }
+    const blocked = !!hp && hc.status === "complete" && (hp.status === "timeout" || hp.status === "closed");
+    if (blocked) progress("Large ClientHello · small handshake works but the ~1.4 KB hybrid ClientHello is dropped or reset (middlebox suspected)", "bad");
+    hsCerts = hc.certs.length ? hc.certs : hp?.certs ?? [];
+    handshake = {
+      classical: summarize(hc), pq: hp ? summarize(hp) : null, preference, large_hello_blocked: blocked,
+      sig_scheme: hc.sig_scheme !== undefined ? SIG_NAMES[hc.sig_scheme] ?? `0x${hc.sig_scheme.toString(16)}` : undefined,
+    };
+    if (hp) handshake.pq = { ...handshake.pq!, retried: (hp as HandshakeResult & { retried?: boolean }).retried };
+  }
+
   const certs: CertInfo[] = [];
-  for (const der of v12.certs.slice(0, 6)) {
+  let certSource: TLSResult["cert_source"];
+  const ders = hsCerts.length ? hsCerts : v12.certs;
+  for (const der of ders.slice(0, 6)) {
     try { const c = parseCert(der); c.sha256 = await sha256hex(der); certs.push(c); } catch { break; }
   }
-  if (certs.length) progress(`Certificate · ${certs.length} in chain; leaf ${certs[0].subject} (${certs[0].key_algorithm} ${certs[0].key_detail}, ${certs[0].signature_algorithm}), expires in ${certs[0].days_left} days`, certs[0].days_left < 30 ? "warn" : "info");
-  else progress("Certificate · not readable (server may be TLS 1.3-only, where certificates are encrypted)", "info");
+  if (certs.length) certSource = hsCerts.length ? "tls1.3" : "tls1.2";
+  if (certs.length) progress(`Certificate · ${certs.length} in chain (read via ${certSource === "tls1.3" ? "TLS 1.3 handshake" : "TLS 1.2"}); leaf ${certs[0].subject} (${certs[0].key_algorithm} ${certs[0].key_detail}, ${certs[0].signature_algorithm}), expires in ${certs[0].days_left} days`, certs[0].days_left < 30 ? "warn" : "info");
+  else progress("Certificate · could not be read", "info");
   const reachable = gres.some((r) => r !== "error") || [v10, v11, v12, weak, rsa].some((f) => !f.error);
   return {
     ...empty, reachable,
@@ -227,6 +314,6 @@ export async function checkTLS(host: string, port = 443, timeoutMs = 5000, start
     versions: { "TLS1.0": v10.accepted, "TLS1.1": v11.accepted, "TLS1.2": v12.accepted, "TLS1.3": supported.length > 0 },
     weak: { legacy_ciphers: weak.accepted, no_forward_secrecy: rsa.accepted },
     tls12_cipher: v12.cipher !== undefined ? SUITES[v12.cipher] ?? `0x${v12.cipher.toString(16)}` : undefined,
-    certs,
+    certs, cert_source: certSource, handshake,
   };
 }

@@ -1,5 +1,5 @@
 // Outbound-target validation (SSRF / abuse guard).
-export const ALLOWED_PORTS = new Set([22, 110, 143, 443, 465, 587, 636, 853, 993, 995, 2222, 5671, 8443, 9443]);
+export const ALLOWED_PORTS = new Set([22, 110, 143, 389, 443, 465, 587, 636, 853, 993, 995, 2222, 5222, 5223, 5432, 5671, 8443, 8883, 9443]);
 
 export function parseTarget(raw: string, defaultPort: number): { host: string; port: number } {
   let t = raw.trim().replace(/^https?:\/\//, "").split("/")[0];

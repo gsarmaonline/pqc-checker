@@ -15,11 +15,12 @@
       <option value="all">All services (auto-discover)</option>
       <option value="tls">HTTPS / TLS</option><option value="ssh">SSH</option>
       <option value="smtp">SMTP (STARTTLS)</option><option value="imap">IMAP (STARTTLS)</option><option value="pop3">POP3 (STARTTLS)</option>
+      <option value="ldap">LDAP (STARTTLS)</option><option value="postgres">PostgreSQL</option><option value="xmpp">XMPP (STARTTLS)</option>
     </select>
     <button id="go">Check now</button>
   </form>
-  <p class="hint">“All services” finds which of 10 common ports are open (HTTPS, SSH, mail) and runs every check on each. No agent, no credentials.</p>
-  <div class="stats"><div><b>10</b>ports auto-discovered</div><div><b>8</b>key-exchange groups tested</div><div><b>0–100</b>score &amp; A–F grade</div><div><b>3</b>export formats</div></div>
+  <p class="hint">“All services” finds which of 16 common ports are open (HTTPS, SSH, mail, LDAP, Postgres, MQTT, AMQP, XMPP) and runs every check on each. No agent, no credentials.</p>
+  <div class="stats"><div><b>16</b>ports auto-discovered</div><div><b>4</b>real handshakes per host</div><div><b>0–100</b>score &amp; A–F grade</div><div><b>3</b>export formats</div></div>
 </div></section>
 
 <main class="wrap">
@@ -41,7 +42,7 @@
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const grade=s=>s>=85?'A':s>=70?'B':s>=50?'C':s>=30?'D':'F';
-const LABEL={tls:'HTTPS / TLS',ssh:'SSH',smtp:'SMTP (STARTTLS)',imap:'IMAP (STARTTLS)',pop3:'POP3 (STARTTLS)'};
+const LABEL={tls:'HTTPS / TLS',ssh:'SSH',smtp:'SMTP (STARTTLS)',imap:'IMAP (STARTTLS)',pop3:'POP3 (STARTTLS)',ldap:'LDAP (STARTTLS)',postgres:'PostgreSQL',xmpp:'XMPP (STARTTLS)'};
 const RANK={VULNERABLE:0,UNREACHABLE:0,PARTIAL:1,READY:2};
 let collected=[];
 
@@ -57,6 +58,10 @@ async function stream(path,params,onEvent){
 const chips=o=>Object.entries(o||{}).map(([k,v])=>`<span class="chip ${v?(/1\.[01]$/.test(k)?'bad':'on'):''}">${esc(k)} ${v?'✓':'–'}</span>`).join('');
 const list=a=>a&&a.length?a.map(x=>`<code>${esc(x)}</code>`).join(' '):'<span class="mut">none</span>';
 const badge=d=>`<span class="pill ${d.verdict}">${d.verdict}</span>${d.grade?`<span class="grade ${d.verdict}">${d.grade}</span><small>${d.score}/100</small>`:''}`;
+const fixes=a=>a&&a.length?`<details class="fix"><summary>How to fix</summary>${a.map(x=>`<div><b>${esc(x.platform)}</b>${x.note?`<p class="mut">${esc(x.note)}</p>`:''}${x.code?`<pre>${esc(x.code)}</pre>`:''}</div>`).join('')}</details>`:'';
+const hsl=h=>!h?'':`<details><summary>Handshake evidence</summary><div class="tablewrap"><table><tr><th>Handshake</th><th>Result</th><th>Details</th></tr>${[['Classical X25519 (baseline)',h.classical],['Hybrid X25519MLKEM768',h.pq]].filter(x=>x[1]).map(([n,r])=>`<tr><td>${n}</td><td class="${r.status==='complete'?'READY':'VULNERABLE'}">${esc(r.status)}${r.finished_verified?' ✓ Finished verified':''}</td><td><small>${esc(r.group||'')} ${esc(r.cipher||'')} · ClientHello ${r.client_hello_bytes} B · ${r.ms} ms${r.detail?' · '+esc(r.detail):''}</small></td></tr>`).join('')}${h.preference?`<tr><td>Group preference</td><td class="${h.preference.outcome==='classical'?'VULNERABLE':h.preference.outcome==='unknown'?'':'READY'}">${esc(h.preference.outcome)}</td><td><small>${esc(h.preference.detail)}</small></td></tr>`:''}</table></div></details>`;
+const dnsctx=x=>{if(!x)return '';const b=[];if(x.provider)b.push(`Served via <b>${esc(x.provider.name)}</b> <small>(${x.provider.via==='cname'?'CNAME':'NS'} ${esc(x.provider.evidence)})</small>`);if(x.dns_provider)b.push(`DNS: ${esc(x.dns_provider)}`);if(x.https_rr?.present)b.push(`HTTPS record: ${esc(x.https_rr.alpn.join(', ')||'present')}${x.https_rr.ech?' · ECH':''}`);if(x.tlsa?.present)b.push(`DANE TLSA: ${x.tlsa.records.length}${x.tlsa.validated?' (validated)':''}`);if(x.mail)b.push(`Mail: MTA-STS ${x.mail.mta_sts.policy?esc(x.mail.mta_sts.policy.mode||'present'):'none'} · DANE ${x.mail.dane?'yes':'no'} · TLS-RPT ${x.mail.tls_rpt?'yes':'no'}`);return b.length?`<details><summary>DNS context</summary>${b.map(l=>`<p>${l}</p>`).join('')}${x.cname_chain?.length?`<p><small>CNAME chain: ${x.cname_chain.map(esc).join(' → ')}</small></p>`:''}</details>`:''};
+const comp=a=>a&&a.length?`<details><summary>Compliance &amp; timelines</summary><div class="tablewrap"><table><tr><th>Framework</th><th>Requirement</th><th>Status</th><th>Timeline</th></tr>${a.map(r=>`<tr><td><a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(r.framework)}</a></td><td>${esc(r.requirement)}<br><small>${esc(r.detail)}</small></td><td class="${r.status==='pass'?'READY':r.status==='partial'?'PARTIAL':r.status==='fail'?'VULNERABLE':''}"><b>${esc(r.status)}</b></td><td><small>${esc(r.timeline)}</small></td></tr>`).join('')}</table></div><p><small>Dates are summarized from each body's published guidance; verify against the source before citing.</small></p></details>`:'';
 const dns=d=>d.dnssec?`<p><small>DNSSEC: ${d.dnssec.signed?(d.dnssec.validated?'signed &amp; validated':'signed')+' ('+d.dnssec.algorithms.map(a=>esc(a.name)).join(', ')+')':'not signed'}</small></p>`:'';
 
 function render(d,label,qs){
@@ -65,16 +70,17 @@ function render(d,label,qs){
   if(d.reachable===false) return head+`<p class="mut">${esc(d.reason)}</p>${d.hint?`<p><small>${esc(d.hint)}</small></p>`:''}`+dns(d);
   const links=['csv','sarif','cbom'].map(f=>`<a href="/api/scan?${new URLSearchParams({...qs,format:f})}">${f.toUpperCase()}</a>`).join('');
   let h=head+`<div class="meter ${d.verdict}"><i style="width:${d.score}%"></i></div><p>${esc(d.reason)}. Post-quantum: ${list(d.pq_groups||d.pq_kex)}</p>`;
-  if(d.findings?.length) h+=`<ul>${d.findings.map(f=>`<li class="sev-${f.severity}"><b>${esc(f.severity)}</b> · ${esc(f.message)}</li>`).join('')}</ul>`;
+  if(d.findings?.length) h+=`<ul>${d.findings.map(f=>`<li class="sev-${f.severity}"><b>${esc(f.severity)}</b> · ${esc(f.message)}${fixes(f.fix)}</li>`).join('')}</ul>`;
   if(d.protocol==='ssh'){
-    h+=`<details><summary>SSH details</summary><p><small>${esc(d.banner)}</small></p><p>Host keys: ${list(d.host_keys)}</p><p>Key exchange: ${list(d.kex)}</p><p>Ciphers: ${list(d.ciphers)}</p></details>`;
+    h+=`<details><summary>SSH details</summary><p><small>${esc(d.banner)}</small></p><p>${d.software?`<code>OpenSSH ${esc(d.software.version)}</code> `:''}Strict KEX (Terrapin fix): ${d.strict_kex?'<span class="READY">yes</span>':'<span class="VULNERABLE">no</span>'}</p><p>Host keys: ${list(d.host_keys)}</p><p>Key exchange: ${list(d.kex)}</p><p>Ciphers: ${list(d.ciphers)}</p></details>`;
   } else {
     h+=`<p>${chips(d.versions)}</p>`;
     if(d.tls12_cipher) h+=`<p><small>TLS 1.2 cipher chosen: <code>${esc(d.tls12_cipher)}</code></small></p>`;
-    if(d.certs?.length) h+=`<details><summary>Certificate chain (${d.certs.length})</summary><div class="tablewrap"><table><tr><th>Subject</th><th>Key</th><th>Signature</th><th>Expires</th></tr>${d.certs.map(c=>`<tr><td>${esc(c.subject)}<br><small>by ${esc(c.issuer)}</small></td><td>${esc(c.key_algorithm)} ${esc(c.key_detail)}</td><td>${esc(c.signature_algorithm)}${c.pq_signature?' ✓PQ':''}</td><td>${esc(c.not_after.slice(0,10))}<br><small>${c.days_left}d</small></td></tr>`).join('')}</table></div></details>`;
+    if(d.certs?.length) h+=`<details><summary>Certificate chain (${d.certs.length}${d.cert_source?', via '+esc(d.cert_source):''})</summary><div class="tablewrap"><table><tr><th>Subject</th><th>Key</th><th>Signature</th><th>Expires</th></tr>${d.certs.map(c=>`<tr><td>${esc(c.subject)}<br><small>by ${esc(c.issuer)}</small></td><td>${esc(c.key_algorithm)} ${esc(c.key_detail)}</td><td>${esc(c.signature_algorithm)}${c.pq_signature?' ✓PQ':''}</td><td>${esc(c.not_after.slice(0,10))}<br><small>${c.days_left}d left · ${c.lifetime_days}d lifetime</small></td></tr>`).join('')}</table></div></details>`;
+    h+=hsl(d.handshake);
     h+=`<details><summary>All key-exchange groups</summary><p>${list(d.supported_groups)}</p></details>`;
   }
-  return h+dns(d)+`<p class="links"><small>Export:</small> ${links}</p>`;
+  return h+comp(d.compliance)+dnsctx(d.dns)+dns(d)+`<p class="links"><small>Export:</small> ${links}</p>`;
 }
 
 /* Scan one service into `el`, showing a live log of what is being probed. Resolves with the result. */
@@ -107,7 +113,7 @@ $('f').onsubmit=async e=>{
     }
     const host=raw.split(':')[0];
     out.innerHTML=`<div id="sum" class="card"><span class="spin"></span>Scanning <b>${esc(host)}</b>…</div>
-      <div class="card" id="disc"><div class="row"><div><span class="spin" id="dspin"></span><b>Discovering services</b> <small id="dmsg">checking 10 common ports</small></div></div><div class="ports" id="ports"></div></div><div id="svcs"></div>`;
+      <div class="card" id="disc"><div class="row"><div><span class="spin" id="dspin"></span><b>Discovering services</b> <small id="dmsg">checking 16 common ports</small></div></div><div class="ports" id="ports"></div></div><div id="svcs"></div>`;
     const jobs=[],counts={open:0,closed:0,filtered:0,blocked:0};let error=null,n=0;const t0=Date.now();
     await stream('/api/discover',{target:host},ev=>{
       if(ev.type==='error'){error=ev.msg}

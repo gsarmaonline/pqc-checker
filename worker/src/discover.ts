@@ -1,6 +1,6 @@
 import { describeError, dial, pool } from "./net";
 
-export const SERVICE_PORTS: { port: number; protocol: "tls" | "ssh" | "smtp" | "imap" | "pop3"; label: string }[] = [
+export const SERVICE_PORTS: { port: number; protocol: "tls" | "ssh" | "smtp" | "imap" | "pop3" | "postgres" | "ldap" | "xmpp"; label: string }[] = [
   { port: 443, protocol: "tls", label: "HTTPS" },
   { port: 8443, protocol: "tls", label: "HTTPS (alt)" },
   { port: 465, protocol: "tls", label: "SMTPS" },
@@ -11,6 +11,12 @@ export const SERVICE_PORTS: { port: number; protocol: "tls" | "ssh" | "smtp" | "
   { port: 587, protocol: "smtp", label: "SMTP submission (STARTTLS)" },
   { port: 143, protocol: "imap", label: "IMAP (STARTTLS)" },
   { port: 110, protocol: "pop3", label: "POP3 (STARTTLS)" },
+  { port: 636, protocol: "tls", label: "LDAPS" },
+  { port: 389, protocol: "ldap", label: "LDAP (STARTTLS)" },
+  { port: 5432, protocol: "postgres", label: "PostgreSQL (SSLRequest)" },
+  { port: 8883, protocol: "tls", label: "MQTT over TLS" },
+  { port: 5671, protocol: "tls", label: "AMQP over TLS" },
+  { port: 5222, protocol: "xmpp", label: "XMPP (STARTTLS)" },
 ];
 
 export interface PortResult { port: number; protocol: string; label: string; state: "open" | "closed" | "filtered" | "blocked" | "error"; ms: number }

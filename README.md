@@ -80,12 +80,16 @@ A large quantum computer running Shor's algorithm would break RSA, Diffie-Hellma
 |-------|-----------------|
 | TLS key-exchange groups | One-group-at-a-time TLS 1.3 ClientHellos with an empty key share; a HelloRetryRequest naming the group means supported |
 | TLS versions, weak ciphers, forward secrecy | Handshakes at TLS 1.0-1.3; offer only 3DES/RC4, then only static-RSA suites |
-| Certificate chain | Read the plaintext Certificate message of a TLS 1.2 handshake: signature algorithm, key type/size (RSA/ECDSA/ML-DSA/SLH-DSA), validity |
-| SSH | Parse the server's KEXINIT: PQ kex, host-key types, weak ciphers/MACs |
-| Mail (STARTTLS) | SMTP 587, IMAP 143, POP3 110: issue STARTTLS then run the TLS checks; 465/993/995 as implicit TLS |
-| DNSSEC | DNS-over-HTTPS DNSKEY lookup (informational, not scored) |
+| **End-to-end hybrid handshake** | A real TLS 1.3 handshake with an X25519MLKEM768 key share (ML-KEM via bundled `@noble/post-quantum`); the server's Finished MAC is verified, proving the PQ key exchange works rather than just being advertised. Also catches middleboxes that drop the ~1.4 KB ClientHello (small handshake works, large one doesn't). |
+| **Server group preference** | Offer classical and hybrid groups in both orders and see which the server picks: `pq`, `client-order`, or `classical` (PQ supported but most clients not protected). |
+| Certificate chain | Read from the TLS 1.3 handshake (works on TLS 1.3-only servers), falling back to TLS 1.2: signature algorithm, key type/size, validity, lifetime (short-lived = crypto-agility signal) |
+| SSH | Parse KEXINIT: PQ kex, host keys, weak ciphers/MACs; OpenSSH version from the banner mapped to its PQ default (9.0 sntrup, 9.9 ML-KEM available, 10.0 ML-KEM default); strict-kex (Terrapin) |
+| Mail and other STARTTLS | SMTP 587, IMAP 143, POP3 110, LDAP 389, PostgreSQL 5432 (SSLRequest), XMPP 5222; implicit TLS on 465/993/995/636/8883 (MQTT)/5671 (AMQP) |
+| DNS context | CDN/platform detection from the CNAME/NS chain, HTTPS records (HTTP/3, ECH), DANE TLSA, MTA-STS / TLS-RPT for mail, DNSSEC |
+| Remediation | Findings carry config snippets (nginx, Apache, HAProxy, Caddy, Go, OpenSSH, DNS) |
+| Compliance rows | CNSA 2.0-style (ML-KEM-1024), NIST, EU roadmap, UK NCSC, with timelines. Verify dates against the cited sources before publishing them. |
 
-**Run everything at once:** the UI's "All services" mode calls `/api/discover` to find open services among 10 common ports, then scans each in parallel and shows the weakest as the overall result.
+**Run everything at once:** the UI's "All services" mode calls `/api/discover` to find open services among 16 common ports, then scans each in parallel and shows the weakest as the overall result.
 
 **Scoring (0-100):** TLS = key exchange 60 + versions/ciphers 25 + certificate 15. SSH = key exchange 60 + host key 20 + hygiene 20. Grades A>=85, B>=70, C>=50, D>=30, else F. Verdicts: `READY` / `PARTIAL` / `VULNERABLE`.
 
@@ -95,7 +99,8 @@ Public (rate limited):
 
 ```
 GET /api/discover?target=example.com
-GET /api/scan?target=example.com[:port]&protocol=tls|ssh|smtp|imap|pop3[&format=csv|sarif|cbom]
+GET /api/scan?target=example.com[:port]&protocol=tls|ssh|smtp|imap|pop3|ldap|postgres|xmpp[&format=csv|sarif|cbom]
+GET /api/adoption                   # latest published aggregate adoption report
 GET /api/history?target=example.com
 ```
 
@@ -107,6 +112,8 @@ GET  /api/watch/export?format=csv|sarif|cbom
 POST /api/bulk                      # {"targets":[...] , "cidr":"203.0.113.0/28", "protocol", "ports":[..]}  max 500
 GET  /api/job?id=...[&format=...]   # progress / results / export
 GET  /api/events                    # verdict changes
+POST /api/adoption/start            # {"limit":1000} scan the Tranco top-N (or {"domains":[...]}) as a job
+POST /api/adoption/publish?job=ID   # publish aggregate counts only (per-site results stay private)
 ```
 
 Exports: **CSV**, **SARIF 2.1.0** (code-scanning tools), and **CBOM** (CycloneDX 1.6-shaped cryptographic bill of materials).
@@ -119,7 +126,7 @@ cp wrangler.jsonc wrangler.deploy.jsonc        # git-ignored; real IDs go here, 
 npx wrangler d1 create pqc-checker              # put database_id in wrangler.deploy.jsonc
 npx wrangler kv namespace create CACHE          # put id in wrangler.deploy.jsonc
 npx wrangler queues create pqc-scans
-npm run db:migrate
+npm run db:migrate                              # includes 0003_adoption.sql
 openssl rand -hex 32 > .admin-token             # git-ignored
 npx wrangler secret put ADMIN_TOKEN -c wrangler.deploy.jsonc < .admin-token
 # optional: Slack-compatible alerts when a host's verdict changes
@@ -129,7 +136,7 @@ npm run deploy
 
 Secrets live only in Worker secrets and git-ignored local files (`.admin-token`, `.dev.vars`, `wrangler.deploy.jsonc`).
 
-Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts, so those are relayed through a Container (results then describe Cloudflare's edge, not the origin; the CLI is the fallback if the relay fails), port 25 is blocked, and only a fixed port allowlist is permitted. Private/internal addresses are rejected. Header-based CDN detection is deliberately omitted: a Worker's outbound `fetch()` doesn't return trustworthy origin headers. The Python CLI covers key exchange only; the extra checks above are Worker-only for now.
+Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts, so those are relayed through a Container (results then describe Cloudflare's edge, not the origin; the CLI is the fallback if the relay fails), port 25 is blocked, and only a fixed port allowlist is permitted. Private/internal addresses are rejected. CDN detection uses DNS (CNAME/NS), not HTTP headers, because a Worker's outbound `fetch()` doesn't return trustworthy origin headers. The Python CLI covers key exchange only; the extra checks above are Worker-only for now.
 
 ## Scope and limitations
 
@@ -142,7 +149,7 @@ Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts,
 
 - Port the certificate, STARTTLS and SSH host-key checks to the Python CLI
 - QUIC / HTTP/3 and IKEv2 probes (need UDP, CLI-only)
-- Full TLS 1.3 handshake to read certificates of TLS 1.3-only servers
+- Full handshakes for SecP256r1MLKEM768 / SecP384r1MLKEM1024 (currently probed via HelloRetryRequest only)
 
 ## Development
 
@@ -153,3 +160,5 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 ## License
 
 MIT
+
+Worker tests: `cd worker && npm test`. The TLS 1.3 / integration tests spawn `openssl s_server` and need OpenSSL 3.5+ (X25519MLKEM768); they are skipped otherwise. Set `PQC_TEST_PKI` to a directory with a throwaway `c.pem`/`k.pem` to enable them. Note the ML-KEM handshake adds a few ms of CPU per scan, so run the Worker on the Paid plan.

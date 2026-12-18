@@ -14,7 +14,7 @@ for (let i = 20; i <= 31; i++) OIDS[`2.16.840.1.101.3.4.3.${i}`] = "SLH-DSA";
 export interface CertInfo {
   subject: string; issuer: string; not_before: string; not_after: string; days_left: number;
   signature_algorithm: string; key_algorithm: string; key_detail: string; self_signed: boolean;
-  pq_signature: boolean; pq_key: boolean; sha256?: string;
+  pq_signature: boolean; pq_key: boolean; lifetime_days: number; sha256?: string;
 }
 
 interface TLV { tag: number; s: number; e: number }
@@ -103,6 +103,7 @@ export function parseCert(der: Uint8Array, now = Date.now()): CertInfo {
     days_left: Math.floor((Date.parse(notAfter) - now) / 86400000),
     signature_algorithm: sigAlg, key_algorithm: keyAlg, key_detail: detail,
     self_signed: same, pq_signature: pq(sigAlg), pq_key: pq(keyAlg),
+    lifetime_days: Math.round((Date.parse(notAfter) - Date.parse(time(der, nb))) / 86400000),
   };
 }
 
