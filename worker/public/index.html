@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PQC Checker — is your endpoint quantum-ready?</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafafa;--fg:#161616;--mut:#666;--card:#fff;--bd:#e2e2e2;--ok:#0a7d33;--warn:#a15c00;--bad:#c4281c}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--mut:#999;--card:#1c1c1c;--bd:#333;--ok:#4cc27a;--warn:#e0a040;--bad:#ff6b5e}}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:640px;margin:0 auto;padding:48px 20px}
+h1{font-size:1.6rem;margin:0 0 4px}p.sub{color:var(--mut);margin:0 0 24px}
+form{display:flex;gap:8px;flex-wrap:wrap}
+input,select,button{font:inherit;padding:10px 12px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
+input{flex:1;min-width:200px}button{cursor:pointer;background:var(--fg);color:var(--bg);border:0}
+.card{margin-top:24px;padding:20px;background:var(--card);border:1px solid var(--bd);border-radius:12px}
+.v{font-weight:700;font-size:1.3rem}.READY{color:var(--ok)}.PARTIAL{color:var(--warn)}.VULNERABLE,.UNREACHABLE{color:var(--bad)}
+code{font-size:.9em}ul{padding-left:20px}small{color:var(--mut)}
+</style></head><body><main>
+<h1>PQC Checker</h1>
+<p class="sub">Black-box check: can this endpoint negotiate post-quantum key exchange?</p>
+<form id="f">
+  <input id="t" placeholder="example.com or host:port" required autocomplete="off">
+  <select id="p"><option value="tls">TLS</option><option value="ssh">SSH</option></select>
+  <button>Check</button>
+</form>
+<div id="out"></div>
+<p><small>Covers key exchange only (harvest-now-decrypt-later). Only test systems you're authorized to test.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('f').onsubmit=async e=>{
+  e.preventDefault(); const out=$('out'); out.innerHTML='<div class="card">Probing…</div>';
+  const r=await fetch('/api/scan?'+new URLSearchParams({target:$('t').value,protocol:$('p').value}));
+  const d=await r.json();
+  if(d.error){out.innerHTML=`<div class="card VULNERABLE">${esc(d.error)}</div>`;return}
+  const pq=(d.pq_groups||d.pq_kex||[]), all=(d.supported_groups||d.kex||[]);
+  out.innerHTML=`<div class="card"><div class="v ${d.verdict}">${d.verdict}</div>
+  <div>${esc(d.host)}:${d.port} — ${esc(d.reason)}${d.cached?' <small>(cached)</small>':''}</div>
+  ${d.reachable===false?'':`<p>Post-quantum: ${pq.length?pq.map(x=>`<code>${esc(x)}</code>`).join(', '):'none'}</p>
+  <details><summary>All ${d.protocol==='tls'?'groups':'kex algorithms'}</summary><ul>${all.map(x=>`<li><code>${esc(x)}</code></li>`).join('')}</ul></details>`}</div>`;
+};
+</script></body></html>
