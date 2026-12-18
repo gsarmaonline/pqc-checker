@@ -20,6 +20,7 @@ export interface Env {
   SCAN_QUEUE: Queue<ScanMsg>;
   ADMIN_TOKEN?: string;
   ALERT_WEBHOOK_URL?: string;
+  TUNNEL?: DurableObjectNamespace<import("./tunnel-container").Tunnel>;
 }
 export interface ScanMsg { protocol: Proto; host: string; port: number; job?: string }
 

@@ -15,7 +15,7 @@
 <section class="block">
   <h2>How to read this</h2>
   <div class="callout warn"><ul>
-    <li><b>Coverage is incomplete and biased.</b> Our scanner runs on Cloudflare Workers, which cannot open raw connections to sites proxied by Cloudflare. Those sites are counted separately as “not measurable” and <i>excluded</i> from the percentage, so the headline describes sites we could reach, not the whole list.</li>
+    <li><b>Cloudflare-proxied sites.</b> Cloudflare Workers can’t open raw connections to Cloudflare-proxied sites, so those are probed through a container tunnel instead. Any that still can’t be reached are counted as “not measurable” and excluded from the percentage.</li>
     <li><b>Ready</b> means a hybrid or pure post-quantum key exchange can be negotiated (usually X25519MLKEM768). <b>Verified</b> means we also completed a real handshake with it, so it works end to end rather than merely being advertised.</li>
     <li>We probe the bare domain on port 443 once from one location. CDNs can answer differently by region, SNI and client, and sites that only serve <code>www.</code> will show as unreachable.</li>
     <li>Source list: <a href="https://tranco-list.eu" target="_blank" rel="noopener">Tranco</a>, a research-oriented ranking combining several providers.</li>
@@ -50,7 +50,7 @@ fetch('/api/adoption').then(r=>r.json()).then(({report:r,published_at})=>{
    <tr><td>HTTP/3 advertised (DNS HTTPS record)</td><td>${r.http3_advertised}</td><td>${pct(r.http3_advertised,R)}</td></tr>
    <tr><td>ECH advertised</td><td>${r.ech_advertised}</td><td>${pct(r.ech_advertised,R)}</td></tr>
    <tr><td>Short-lived leaf certificates (≤100 days)</td><td>${r.short_lived_certs}</td><td>${pct(r.short_lived_certs,R)}</td></tr>
-   <tr><td><i>Not measurable: behind Cloudflare proxy</i></td><td>${r.unreachable.behind_cloudflare}</td><td>excluded</td></tr>
+   <tr><td><i>Not measurable: Cloudflare-proxied and tunnel failed</i></td><td>${r.unreachable.behind_cloudflare}</td><td>excluded</td></tr>
    <tr><td><i>No TLS service reachable on the bare domain</i></td><td>${r.unreachable.other}</td><td>excluded</td></tr>
   </table></div></div>
   <div class="card"><h2>Share</h2><p>${esc(text)}</p><button class="sec" id="cp">Copy text</button> <small id="cd"></small></div>`;

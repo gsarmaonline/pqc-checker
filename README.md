@@ -135,7 +135,7 @@ npm run deploy
 
 Secrets live only in Worker secrets and git-ignored local files (`.admin-token`, `.dev.vars`, `wrangler.deploy.jsonc`).
 
-Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts (those report unreachable; use the CLI), port 25 is blocked, and only a fixed port allowlist is permitted. Private/internal addresses are rejected. CDN detection uses DNS (CNAME/NS), not HTTP headers, because a Worker's outbound `fetch()` doesn't return trustworthy origin headers. The Python CLI covers key exchange only; the extra checks above are Worker-only for now.
+Platform notes: Workers cannot open TCP connections to Cloudflare-proxied hosts directly; when the `TUNNEL` container binding is configured they are probed through it (otherwise they report unreachable; use the CLI). Port 25 is blocked, and only a fixed port allowlist is permitted. Private/internal addresses are rejected. CDN detection uses DNS (CNAME/NS), not HTTP headers, because a Worker's outbound `fetch()` doesn't return trustworthy origin headers. The Python CLI covers key exchange only; the extra checks above are Worker-only for now.
 
 ## Scope and limitations
 
