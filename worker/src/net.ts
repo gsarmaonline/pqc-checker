@@ -52,6 +52,35 @@ export async function pool<T, R>(items: T[], size: number, fn: (x: T) => Promise
 }
 
 export type StartTLS = "smtp" | "imap" | "pop3";
+export type Progress = (msg: string, level?: "ok" | "warn" | "bad" | "info") => void;
+
+export const CONNECT_TIMEOUT_MS = 3000;
+
+/** Open a TCP connection, failing fast if it doesn't establish. */
+export async function dial(host: string, port: number, ms = CONNECT_TIMEOUT_MS): Promise<ReturnType<typeof connect>> {
+  const s = connect({ hostname: host, port }, { secureTransport: "off", allowHalfOpen: false });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      s.opened,
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("connect timeout")), ms); }),
+    ]);
+  } catch (e) {
+    // Don't await: close() on a still-connecting socket blocks until the OS gives up (~20s).
+    s.close().catch(() => {});
+    throw e;
+  } finally { clearTimeout(timer); }
+  return s;
+}
+
+export function describeError(e: unknown): { state: "closed" | "filtered" | "blocked" | "error"; text: string } {
+  const m = String((e as Error)?.message ?? e);
+  if (/proxy request failed|cannot connect to the specified address/i.test(m))
+    return { state: "blocked", text: "Workers cannot open raw connections to this address. It is most likely behind Cloudflare, which a Worker can't reach by socket (use the CLI for these hosts)" };
+  if (/timeout|timed out/i.test(m)) return { state: "filtered", text: `no response within ${CONNECT_TIMEOUT_MS / 1000}s (filtered, firewalled, or blocked from Workers)` };
+  if (/refused|reset|closed/i.test(m)) return { state: "closed", text: "connection refused (port closed)" };
+  return { state: "error", text: m.replace(/^Error:\s*/, "").slice(0, 120) };
+}
 
 export interface Session {
   reader: BufReader;
@@ -87,7 +116,7 @@ async function runStartTLS(s: Session, proto: StartTLS, t: number): Promise<void
 }
 
 export async function openSession(host: string, port: number, timeoutMs: number, starttls?: StartTLS): Promise<Session> {
-  const socket = connect({ hostname: host, port }, { secureTransport: "off", allowHalfOpen: false });
+  const socket = await dial(host, port);
   const writer = socket.writable.getWriter();
   const s: Session = {
     reader: new BufReader(socket.readable.getReader()),

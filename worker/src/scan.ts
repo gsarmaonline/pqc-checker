@@ -3,7 +3,7 @@ import { checkTLS } from "./tls";
 import { checkSSH } from "./ssh";
 import { checkDnssec } from "./dns";
 import { assessSSH, assessTLS } from "./score";
-import type { StartTLS } from "./net";
+import type { Progress, StartTLS } from "./net";
 
 export type Proto = "tls" | "ssh" | "smtp" | "imap" | "pop3";
 export const PROTOS: Proto[] = ["tls", "ssh", "smtp", "imap", "pop3"];
@@ -43,20 +43,24 @@ async function persist(env: Env, r: any, job?: string) {
   }
 }
 
-export async function runScan(env: Env, protocol: Proto, host: string, port: number, opts: { fresh?: boolean; job?: string } = {}): Promise<any> {
+export async function runScan(env: Env, protocol: Proto, host: string, port: number, opts: { fresh?: boolean; job?: string; progress?: Progress } = {}): Promise<any> {
   const key = `scan:v2:${protocol}:${host}:${port}`;
+  const progress: Progress = opts.progress ?? (() => {});
   if (!opts.fresh) {
     const hit = await env.CACHE.get(key, "json");
-    if (hit) return { ...(hit as object), cached: true };
+    if (hit) { progress("Served from the 10-minute cache", "info"); return { ...(hit as object), cached: true }; }
   }
   const isSSH = protocol === "ssh";
   const starttls = protocol === "smtp" || protocol === "imap" || protocol === "pop3" ? (protocol as StartTLS) : undefined;
   const [raw, dnssec] = await Promise.all([
-    isSSH ? checkSSH(host, port) : checkTLS(host, port, 5000, starttls),
-    checkDnssec(host),
+    isSSH ? checkSSH(host, port, 5000, progress) : checkTLS(host, port, 5000, starttls, progress),
+    checkDnssec(host).then((d) => {
+      if (d) progress(`DNSSEC · ${d.signed ? (d.validated ? "signed and validated" : "signed") : "not signed"}${d.algorithms.length ? " (" + d.algorithms.map((a) => a.name).join(", ") + ")" : ""}`, "info");
+      return d;
+    }),
   ]);
   if (!raw.reachable) {
-    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: "no response. Sites proxied by Cloudflare cannot be probed from a Worker; use the CLI.", dnssec, error: (raw as any).error, findings: [], scanned_at: new Date().toISOString() };
+    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: `Could not connect: ${(raw as any).connect_error ?? (raw as any).error ?? "no response"}`, hint: /Cloudflare/.test(String((raw as any).connect_error ?? "")) ? "Run the open-source CLI from your own machine to test hosts behind Cloudflare." : "Check the port is open and not firewalled to Cloudflare\u2019s network.", dnssec, error: (raw as any).connect_error ?? (raw as any).error, findings: [], scanned_at: new Date().toISOString() };
     if (opts.job) await persist(env, dead, opts.job);
     return dead;
   }

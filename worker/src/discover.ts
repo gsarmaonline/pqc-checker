@@ -1,5 +1,4 @@
-import { connect } from "cloudflare:sockets";
-import { pool } from "./net";
+import { describeError, dial, pool } from "./net";
 
 export const SERVICE_PORTS: { port: number; protocol: "tls" | "ssh" | "smtp" | "imap" | "pop3"; label: string }[] = [
   { port: 443, protocol: "tls", label: "HTTPS" },
@@ -14,20 +13,19 @@ export const SERVICE_PORTS: { port: number; protocol: "tls" | "ssh" | "smtp" | "
   { port: 110, protocol: "pop3", label: "POP3 (STARTTLS)" },
 ];
 
-async function isOpen(host: string, port: number, timeoutMs: number): Promise<boolean> {
-  let s: ReturnType<typeof connect> | undefined;
-  try {
-    s = connect({ hostname: host, port }, { secureTransport: "off", allowHalfOpen: false });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      s.opened,
-      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), timeoutMs); }),
-    ]).finally(() => clearTimeout(timer));
-    return true;
-  } catch { return false; } finally { try { await s?.close(); } catch {} }
-}
+export interface PortResult { port: number; protocol: string; label: string; state: "open" | "closed" | "filtered" | "blocked" | "error"; ms: number }
 
-export async function discover(host: string, timeoutMs = 3000) {
-  const open = await pool(SERVICE_PORTS, 5, (sp) => isOpen(host, sp.port, timeoutMs));
-  return SERVICE_PORTS.filter((_, i) => open[i]);
+const DISCOVER_TIMEOUT_MS = 2000;
+
+export async function discover(host: string, onResult?: (r: PortResult) => void): Promise<PortResult[]> {
+  // Workers allow ~6 simultaneous outbound connections.
+  return pool(SERVICE_PORTS, 6, async (sp) => {
+    const t0 = Date.now();
+    let state: PortResult["state"] = "open";
+    try { await (await dial(host, sp.port, DISCOVER_TIMEOUT_MS)).close(); }
+    catch (e) { state = describeError(e).state; if (state === "error") state = "closed"; }
+    const r: PortResult = { port: sp.port, protocol: sp.protocol, label: sp.label, state, ms: Date.now() - t0 };
+    onResult?.(r);
+    return r;
+  });
 }

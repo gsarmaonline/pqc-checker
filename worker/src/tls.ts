@@ -1,4 +1,4 @@
-import { BufReader, Session, StartTLS, cat, openSession, pool } from "./net";
+import { Progress, Session, StartTLS, cat, describeError, dial, openSession, pool } from "./net";
 import { CertInfo, parseCert, sha256hex } from "./x509";
 
 export const HRR_RANDOM = "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c";
@@ -168,21 +168,45 @@ export interface TLSResult {
   weak: { legacy_ciphers: boolean; no_forward_secrecy: boolean };
   tls12_cipher?: string;
   certs: CertInfo[];
+  connect_error?: string;
 }
 
-export async function checkTLS(host: string, port = 443, timeoutMs = 5000, starttls?: StartTLS): Promise<TLSResult> {
+const VNAME: Record<number, string> = { 0x0301: "TLS 1.0", 0x0302: "TLS 1.1", 0x0303: "TLS 1.2" };
+
+export async function checkTLS(host: string, port = 443, timeoutMs = 5000, starttls?: StartTLS, progress: Progress = () => {}): Promise<TLSResult> {
+  const empty: TLSResult = {
+    protocol: starttls ?? "tls", starttls, host, port, reachable: false, tls13: false, supported_groups: [], pq_groups: [],
+    legacy_groups: [], versions: {}, weak: { legacy_ciphers: false, no_forward_secrecy: false }, certs: [],
+  };
+  // Fast pre-check: one quick connect so closed/filtered ports fail in seconds, not after ~13 timeouts.
+  const t0 = Date.now();
+  try { await (await dial(host, port)).close(); }
+  catch (e) { const d = describeError(e); progress(`TCP connect to ${host}:${port} failed: ${d.text}`, "bad"); return { ...empty, connect_error: d.text }; }
+  progress(`TCP connect OK (${Date.now() - t0} ms)${starttls ? `; will negotiate ${starttls.toUpperCase()} STARTTLS` : ""}`, "ok");
+
   const ids = Object.keys(GROUPS).map(Number);
-  type Task = () => Promise<unknown>;
+  type Task = { label: string; run: () => Promise<unknown>; fmt: (r: any) => [string, "ok" | "warn" | "bad" | "info"] };
   const tasks: Task[] = [
-    ...ids.map((g) => () => probeGroup(host, port, g, timeoutMs, starttls)),
-    () => legacyFlight(host, port, 0x0301, MODERN, false, timeoutMs, starttls),
-    () => legacyFlight(host, port, 0x0302, MODERN, false, timeoutMs, starttls),
-    () => legacyFlight(host, port, 0x0303, MODERN, true, timeoutMs, starttls),
-    () => legacyFlight(host, port, 0x0303, WEAK_BLOCK, false, timeoutMs, starttls),
-    () => legacyFlight(host, port, 0x0303, STATIC_RSA, false, timeoutMs, starttls),
+    ...ids.map((g): Task => ({
+      label: `Key exchange · ${GROUPS[g][0]}`,
+      run: () => probeGroup(host, port, g, timeoutMs, starttls),
+      fmt: (r) => r === "supported" ? [GROUPS[g][1] === "classical" ? "offered" : "offered ✓ post-quantum", GROUPS[g][1] === "classical" ? "info" : "ok"] : r === "error" ? ["probe error", "warn"] : ["not offered", "info"],
+    })),
+    ...[0x0301, 0x0302, 0x0303].map((v): Task => ({
+      label: `Protocol · ${VNAME[v]}`,
+      run: () => legacyFlight(host, port, v, MODERN, v === 0x0303, timeoutMs, starttls),
+      fmt: (f: Flight) => f.accepted ? [v < 0x0303 ? "accepted ✗ deprecated" : "accepted", v < 0x0303 ? "bad" : "ok"] : ["rejected", "info"],
+    })),
+    { label: "Cipher · 3DES / RC4 suites", run: () => legacyFlight(host, port, 0x0303, WEAK_BLOCK, false, timeoutMs, starttls), fmt: (f: Flight) => f.accepted ? ["accepted ✗ weak", "bad"] : ["rejected", "ok"] },
+    { label: "Cipher · static-RSA (no forward secrecy)", run: () => legacyFlight(host, port, 0x0303, STATIC_RSA, false, timeoutMs, starttls), fmt: (f: Flight) => f.accepted ? ["accepted ✗ no forward secrecy", "warn"] : ["rejected", "ok"] },
   ];
   // Workers allow ~6 simultaneous outbound connections per request.
-  const res = await pool(tasks, 5, (f) => f());
+  const res = await pool(tasks, 5, async (task) => {
+    const r = await task.run();
+    const [msg, lvl] = task.fmt(r);
+    progress(`${task.label} → ${msg}`, lvl);
+    return r;
+  });
   const gres = res.slice(0, ids.length) as string[];
   const [v10, v11, v12, weak, rsa] = res.slice(ids.length) as Flight[];
   const supported = ids.filter((_, i) => gres[i] === "supported");
@@ -191,9 +215,11 @@ export async function checkTLS(host: string, port = 443, timeoutMs = 5000, start
   for (const der of v12.certs.slice(0, 6)) {
     try { const c = parseCert(der); c.sha256 = await sha256hex(der); certs.push(c); } catch { break; }
   }
+  if (certs.length) progress(`Certificate · ${certs.length} in chain; leaf ${certs[0].subject} (${certs[0].key_algorithm} ${certs[0].key_detail}, ${certs[0].signature_algorithm}), expires in ${certs[0].days_left} days`, certs[0].days_left < 30 ? "warn" : "info");
+  else progress("Certificate · not readable (server may be TLS 1.3-only, where certificates are encrypted)", "info");
   const reachable = gres.some((r) => r !== "error") || [v10, v11, v12, weak, rsa].some((f) => !f.error);
   return {
-    protocol: starttls ?? "tls", starttls, host, port, reachable,
+    ...empty, reachable,
     tls13: supported.length > 0,
     supported_groups: supported.map((g) => GROUPS[g][0]),
     pq_groups: supported.filter((g) => ["hybrid", "pure-pq"].includes(kind(g))).map((g) => GROUPS[g][0]),

@@ -1,5 +1,4 @@
-import { connect } from "cloudflare:sockets";
-import { BufReader } from "./net";
+import { BufReader, Progress, describeError, dial } from "./net";
 
 export const PQ_KEX = [
   "mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com",
@@ -34,21 +33,30 @@ const weakHost = (k: string) => k === "ssh-rsa" || k === "ssh-dss";
 const weakCipher = (c: string) => /cbc|3des|arcfour|blowfish|cast128/.test(c);
 const weakMac = (m: string) => /md5|-96$|^hmac-sha1$/.test(m);
 
-export async function checkSSH(host: string, port = 22, timeoutMs = 5000): Promise<SSHResult> {
-  let socket: ReturnType<typeof connect> | undefined;
+export async function checkSSH(host: string, port = 22, timeoutMs = 5000, progress: Progress = () => {}): Promise<SSHResult> {
+  let socket: Awaited<ReturnType<typeof dial>> | undefined;
   const fail: SSHResult = {
     protocol: "ssh", host, port, reachable: false, banner: "", kex: [], pq_kex: [], host_keys: [], pq_host_keys: [],
     ciphers: [], macs: [], weak: { kex: [], host_keys: [], ciphers: [], macs: [] },
   };
+  const t0 = Date.now();
   try {
-    socket = connect({ hostname: host, port }, { secureTransport: "off", allowHalfOpen: false });
+    socket = await dial(host, port);
+  } catch (e) {
+    const d = describeError(e);
+    progress(`TCP connect to ${host}:${port} failed: ${d.text}`, "bad");
+    return { ...fail, error: d.text };
+  }
+  progress(`TCP connect OK (${Date.now() - t0} ms)`, "ok");
+  try {
     const reader = new BufReader(socket.readable.getReader());
     let banner = "";
     for (let i = 0; i < 32 && !banner; i++) {
       const l = await reader.readLine(timeoutMs);
       if (l.startsWith("SSH-")) banner = l.trim();
     }
-    if (!banner) return fail;
+    if (!banner) { progress("No SSH banner received", "bad"); return { ...fail, error: "no SSH banner (not an SSH service?)" }; }
+    progress(`Banner · ${banner}`, "info");
     const w = socket.writable.getWriter();
     await w.write(new TextEncoder().encode("SSH-2.0-pqc-checker\r\n"));
     w.releaseLock();
@@ -59,6 +67,10 @@ export async function checkSSH(host: string, port = 22, timeoutMs = 5000): Promi
     const [kex, hk, c2s, s2c, m2s, s2m] = L;
     const ciphers = [...new Set([...(c2s ?? []), ...(s2c ?? [])])];
     const macs = [...new Set([...(m2s ?? []), ...(s2m ?? [])])];
+    const pq = kex.filter((k) => PQ_KEX.includes(k));
+    progress(`Key exchange · ${kex.length} algorithms offered; post-quantum: ${pq.length ? pq.join(", ") : "none"}`, pq.length ? "ok" : "bad");
+    progress(`Host keys · ${(hk ?? []).join(", ") || "none"}`, "info");
+    progress(`Ciphers / MACs · ${ciphers.length} ciphers, ${macs.length} MACs`, "info");
     return {
       protocol: "ssh", host, port, reachable: true, banner, kex, pq_kex: kex.filter((k) => PQ_KEX.includes(k)),
       host_keys: hk ?? [], pq_host_keys: (hk ?? []).filter((k) => /ml-?dsa|slh-?dsa/i.test(k)),

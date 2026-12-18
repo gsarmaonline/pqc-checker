@@ -1,12 +1,25 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { DEFAULT_PORT, Env, PROTOS, Proto, ScanMsg, runScan } from "./scan";
 import { parseTarget, validateHost, validateTarget } from "./guard";
-import { discover } from "./discover";
+import { SERVICE_PORTS, discover } from "./discover";
 import { exportResponse } from "./exports";
 import { adminAuth, consume, cron, handleBulk, handleEvents, handleJob, handleWatch } from "./fleet";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data, null, 2), { status, headers: { "content-type": "application/json", "access-control-allow-origin": "*" } });
+
+/** Stream newline-delimited JSON events while `work` runs. */
+function ndjson(ctx: ExecutionContext, work: (emit: (o: object) => void) => Promise<void>): Response {
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  const enc = new TextEncoder();
+  const emit = (o: object) => { w.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => {}); };
+  ctx.waitUntil((async () => {
+    try { await work(emit); } catch (e) { emit({ type: "error", msg: String((e as Error).message ?? e) }); }
+    finally { await w.close().catch(() => {}); }
+  })());
+  return new Response(readable, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store", "access-control-allow-origin": "*" } });
+}
 
 async function limited(req: Request, env: Env): Promise<boolean> {
   const ip = req.headers.get("cf-connecting-ip") ?? "anon";
@@ -14,7 +27,7 @@ async function limited(req: Request, env: Env): Promise<boolean> {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -28,13 +41,27 @@ export default {
         const { host } = parseTarget(target, 443);
         const err = validateHost(host);
         if (err) return json({ error: err }, 400);
-        return json({ host, services: await discover(host) });
+        if (url.searchParams.get("stream")) {
+          return ndjson(ctx, async (emit) => {
+            emit({ type: "plan", ports: SERVICE_PORTS.map(({ port, protocol, label }) => ({ port, protocol, label })) });
+            await discover(host, (r) => emit({ type: "port", ...r }));
+            emit({ type: "done" });
+          });
+        }
+        const ports = await discover(host);
+        return json({ host, ports, services: ports.filter((p) => p.state === "open") });
       }
 
       const p = (PROTOS.includes(url.searchParams.get("protocol") as Proto) ? url.searchParams.get("protocol") : "tls") as Proto;
       const { host, port } = parseTarget(target, DEFAULT_PORT[p]);
       const err = validateTarget(host, port);
       if (err) return json({ error: err }, 400);
+      if (url.searchParams.get("stream")) {
+        return ndjson(ctx, async (emit) => {
+          const data = await runScan(env, p, host, port, { progress: (msg, level) => emit({ type: "progress", msg, level: level ?? "info" }) });
+          emit({ type: "result", data });
+        });
+      }
       const result = await runScan(env, p, host, port);
       const fmt = url.searchParams.get("format");
       if (fmt && result.reachable !== false) return exportResponse([result], fmt) ?? json({ error: "format must be csv|sarif|cbom" }, 400);
