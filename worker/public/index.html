@@ -1,102 +1,41 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PQC Checker — is your endpoint quantum-ready?</title>
+<title>PQC Checker — is your server quantum-ready?</title>
 <meta name="description" content="Black-box post-quantum cryptography readiness checker for TLS, SSH and mail servers.">
-<style>
-:root{color-scheme:light dark;--bg:#fafafa;--fg:#161616;--mut:#666;--card:#fff;--bd:#e2e2e2;--ok:#0a7d33;--warn:#a15c00;--bad:#c4281c;--acc:#2455d6}
-@media(prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--mut:#9a9a9a;--card:#1c1c1c;--bd:#333;--ok:#4cc27a;--warn:#e0a040;--bad:#ff6b5e;--acc:#7da2ff}}
-*{box-sizing:border-box}body{margin:0;font:16px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:760px;margin:0 auto;padding:40px 20px 80px}
-nav{display:flex;gap:16px;font-size:.9rem;margin-bottom:28px;flex-wrap:wrap}nav a{color:var(--mut);text-decoration:none}nav a:hover{color:var(--fg)}
-h1{font-size:1.7rem;margin:0 0 4px}h2{font-size:1.25rem;margin:40px 0 8px}h3{font-size:1rem;margin:20px 0 4px}p.sub{color:var(--mut);margin:0 0 24px}
-form{display:flex;gap:8px;flex-wrap:wrap}
-input,select,button{font:inherit;padding:10px 12px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
-input{flex:1;min-width:200px}button{cursor:pointer;background:var(--fg);color:var(--bg);border:0}button:disabled{opacity:.5}
-.card{margin-top:16px;padding:18px 20px;background:var(--card);border:1px solid var(--bd);border-radius:12px}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
-.v{font-weight:700}.READY{color:var(--ok)}.PARTIAL{color:var(--warn)}.VULNERABLE,.UNREACHABLE{color:var(--bad)}
-.grade{display:inline-block;min-width:2em;text-align:center;font-weight:700;border:2px solid currentColor;border-radius:8px;padding:0 8px;margin-left:8px}
-code{font-size:.88em;background:color-mix(in srgb,var(--fg) 8%,transparent);padding:1px 5px;border-radius:4px}
-ul{padding-left:20px;margin:6px 0}small,.mut{color:var(--mut)}
-.chip{display:inline-block;font-size:.8rem;border:1px solid var(--bd);border-radius:999px;padding:0 10px;margin:2px 4px 2px 0}.chip.on{border-color:var(--ok);color:var(--ok)}.chip.bad{border-color:var(--bad);color:var(--bad)}
-.sev-high{color:var(--bad)}.sev-medium{color:var(--warn)}.sev-low,.sev-info{color:var(--mut)}
-table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}th{color:var(--mut);font-weight:600}
-details{margin-top:8px}summary{cursor:pointer;color:var(--acc)}
-a{color:var(--acc)}.links a{margin-right:12px;font-size:.85rem}
-section.edu p,section.edu li{max-width:68ch}
-.callout{border-left:3px solid var(--acc);padding:2px 14px;margin:14px 0;color:var(--mut)}
-</style></head><body><main>
-<nav><a href="#top">Checker</a><a href="#what-is-pqc">What is PQC?</a><a href="#what-we-test">What we test</a><a href="#scoring">Scoring</a><a href="#limits">Limits</a><a href="/fleet.html">Fleet</a><a href="https://github.com/gsarmaonline/pqc-checker">GitHub</a></nav>
-<h1 id="top">PQC Checker</h1>
-<p class="sub">Black-box check: can this server negotiate post-quantum cryptography? No agent, no credentials — we only talk to it like any client would.</p>
-<form id="f">
-  <input id="t" placeholder="example.com  (or host:port)" required autocomplete="off" autocapitalize="off" spellcheck="false">
-  <select id="p" aria-label="What to check">
-    <option value="all">All services (auto-discover)</option>
-    <option value="tls">HTTPS / TLS</option><option value="ssh">SSH</option>
-    <option value="smtp">SMTP (STARTTLS)</option><option value="imap">IMAP (STARTTLS)</option><option value="pop3">POP3 (STARTTLS)</option>
-  </select>
-  <button id="go">Check</button>
-</form>
-<p><small>“All services” finds which of 10 common ports are open (HTTPS, SSH, mail) and runs every check on each. Only test systems you’re authorized to test.</small></p>
-<div id="out"></div>
+<link rel="stylesheet" href="/style.css"><script src="/site.js" defer></script>
+</head><body>
+<section class="hero"><div class="wrap">
+  <span class="badge">Post-quantum readiness</span>
+  <h1>Is your server <em>quantum-ready</em>?</h1>
+  <p class="lead">Type a hostname. We probe it from the outside, like any client would, and tell you whether it can negotiate post-quantum encryption, or whether recorded traffic is exposed to “harvest now, decrypt later”.</p>
+  <form id="f" class="check">
+    <input id="t" placeholder="example.com  (or host:port)" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <select id="p" aria-label="What to check">
+      <option value="all">All services (auto-discover)</option>
+      <option value="tls">HTTPS / TLS</option><option value="ssh">SSH</option>
+      <option value="smtp">SMTP (STARTTLS)</option><option value="imap">IMAP (STARTTLS)</option><option value="pop3">POP3 (STARTTLS)</option>
+    </select>
+    <button id="go">Check now</button>
+  </form>
+  <p class="hint">“All services” finds which of 10 common ports are open (HTTPS, SSH, mail) and runs every check on each. No agent, no credentials.</p>
+  <div class="stats"><div><b>10</b>ports auto-discovered</div><div><b>8</b>key-exchange groups tested</div><div><b>0–100</b>score &amp; A–F grade</div><div><b>3</b>export formats</div></div>
+</div></section>
 
-<section class="edu">
-<h2 id="what-is-pqc">What is post-quantum cryptography?</h2>
-<p>Today’s internet security rests on math problems that are hard for normal computers: factoring large numbers (<b>RSA</b>) and discrete logarithms (<b>Diffie-Hellman, elliptic curves / ECDSA / X25519</b>). A large, fault-tolerant <b>quantum computer</b> running <b>Shor’s algorithm</b> would solve those problems quickly, breaking every key exchange and digital signature built on them. Symmetric ciphers like AES-256 are only mildly weakened (Grover’s algorithm) and remain safe.</p>
-<p><b>Post-quantum cryptography (PQC)</b> is a new family of algorithms that run on ordinary computers but are believed to resist quantum attacks. NIST finalized the first standards in August 2024:</p>
-<ul>
-<li><b>ML-KEM</b> (FIPS 203, from CRYSTALS-Kyber) — key establishment.</li>
-<li><b>ML-DSA</b> (FIPS 204, from CRYSTALS-Dilithium) — digital signatures.</li>
-<li><b>SLH-DSA</b> (FIPS 205, from SPHINCS+) — hash-based signatures.</li>
-</ul>
-<h3>Why it matters now: “harvest now, decrypt later”</h3>
-<p>An attacker doesn’t need a quantum computer today. They can <b>record encrypted traffic now</b> and decrypt it years later once one exists. Anything that must stay confidential for a long time (health, legal, financial, government, source code, credentials) is already at risk if it travels over a classical-only key exchange. That’s why <b>key exchange</b> is the urgent part to fix, and the main thing we score.</p>
-<h3>Hybrid key exchange</h3>
-<p>Browsers, CDNs and OpenSSH don’t replace the old algorithms outright. They combine a classical and a post-quantum one, such as <code>X25519MLKEM768</code> (X25519 + ML-KEM-768). The session is safe if <i>either</i> half holds, so you get quantum resistance without betting everything on a young algorithm.</p>
-<h3>Authentication is a separate, slower migration</h3>
-<p>Signatures (certificates, SSH host keys) only matter at the moment of the handshake, so an attacker needs a quantum computer <i>before</i> the connection to forge them. That makes them less urgent, and PQ certificates are not yet widely issued by public CAs. We report them, and weight them lower. NIST’s transition guidance (IR 8547, draft) proposes deprecating RSA and elliptic-curve algorithms by 2030 and disallowing them by 2035.</p>
-</section>
+<main class="wrap">
+  <div id="out" class="pull"></div>
 
-<section class="edu">
-<h2 id="what-we-test">What we test</h2>
-<p>Everything is observed from the outside, from the handshake a server sends to any client.</p>
-<table>
-<tr><th>Check</th><th>How</th><th>Why it matters</th></tr>
-<tr><td><b>TLS key-exchange groups</b></td><td>We send TLS 1.3 ClientHellos that offer one group at a time (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM768/1024, the old Kyber draft, and classical X25519/P-256). A server that supports the group answers with a HelloRetryRequest naming it; otherwise it alerts. No key material is exchanged.</td><td>Decides whether recorded traffic is protected against harvest-now-decrypt-later. <b>60% of the score.</b></td></tr>
-<tr><td><b>TLS versions</b></td><td>Handshake attempts at TLS 1.0, 1.1, 1.2 and 1.3.</td><td>PQ key exchange needs TLS 1.3. TLS 1.0/1.1 are deprecated and insecure.</td></tr>
-<tr><td><b>Cipher hygiene</b></td><td>Offering only 3DES/RC4, then only static-RSA suites, to see if the server accepts them.</td><td>Weak ciphers and no forward secrecy undermine everything else.</td></tr>
-<tr><td><b>Certificate chain</b></td><td>We read the certificate the server sends in a TLS 1.2 handshake: signature algorithm, key type and size, validity, issuer.</td><td>Shows whether authentication is classical (RSA/ECDSA) or post-quantum (ML-DSA / SLH-DSA), and flags SHA-1, short RSA keys and expiry.</td></tr>
-<tr><td><b>SSH key exchange</b></td><td>We read the server’s KEXINIT list: <code>mlkem768x25519-sha256</code>, <code>sntrup761x25519-sha512</code>, etc.</td><td>Same harvest-now-decrypt-later risk for admin sessions and file transfers.</td></tr>
-<tr><td><b>SSH host keys, ciphers, MACs</b></td><td>Same KEXINIT message.</td><td>Host-key type (classical vs PQ) and weak legacy algorithms.</td></tr>
-<tr><td><b>Mail servers (STARTTLS)</b></td><td>SMTP submission (587), IMAP (143), POP3 (110): we issue STARTTLS, then run the TLS checks. Implicit-TLS ports 465/993/995 are checked as TLS.</td><td>Mail transport often carries long-lived sensitive data.</td></tr>
-<tr><td><b>DNSSEC</b></td><td>DNS-over-HTTPS lookups for DNSKEY and the validation flag.</td><td>Informational: DNSSEC signatures are classical today. Not scored.</td></tr>
-</table>
-<p>You get the results in the page, and as <b>CSV</b>, <b>SARIF</b> (for code-scanning tools) and <b>CBOM</b> (a CycloneDX cryptographic bill of materials) per service.</p>
-</section>
-
-<section class="edu">
-<h2 id="scoring">How scoring works</h2>
-<ul>
-<li><b>Verdict</b> — <span class="READY">READY</span>: a hybrid or pure PQ key exchange can be negotiated. <span class="PARTIAL">PARTIAL</span>: only the deprecated Kyber draft group. <span class="VULNERABLE">VULNERABLE</span>: classical key exchange only.</li>
-<li><b>Score (0–100), TLS</b> — key exchange 60 · protocol versions and cipher hygiene 25 · certificate 15 (PQ certificate 15, sound classical 5).</li>
-<li><b>Score, SSH</b> — key exchange 60 · host key 20 (PQ 20, Ed25519/ECDSA 6) · weak-algorithm hygiene 20.</li>
-<li><b>Grade</b> — A ≥ 85, B ≥ 70, C ≥ 50, D ≥ 30, else F. Because PQ certificates barely exist yet, even a fully modern server tops out around A (90): that is the honest state of the ecosystem today.</li>
-<li>With <b>All services</b>, the overall result is the <i>weakest</i> service found — an attacker will pick that one.</li>
-</ul>
-</section>
-
-<section class="edu">
-<h2 id="limits">What this can’t tell you</h2>
-<ul>
-<li>It tests what the server <i>offers</i> to a generic client, not what your real users negotiate. A CDN or load balancer may answer differently by region, SNI or client.</li>
-<li>Servers that only speak TLS 1.3 encrypt their certificate, so we can’t read it and score it as classical.</li>
-<li>Sites proxied by Cloudflare can’t be reached by raw socket from a Worker, so they show as unreachable here (the open-source CLI handles those).</li>
-<li>It doesn’t look inside applications: code, libraries, stored data or encryption at rest are out of scope for a black-box check.</li>
-<li>QUIC/HTTP/3 itself isn’t probed (Workers has no UDP); we only note whether HTTP/3 is advertised.</li>
-</ul>
-</section>
+  <section class="block">
+    <h2>How it works</h2>
+    <div class="grid">
+      <div class="card"><div class="ico">1</div><h3>Discover</h3><p class="mut">We find which TLS, SSH and mail services the host exposes.</p></div>
+      <div class="card"><div class="ico g">2</div><h3>Probe</h3><p class="mut">We send crafted handshakes and read what the server offers. Nothing is decrypted or broken.</p></div>
+      <div class="card"><div class="ico o">3</div><h3>Score</h3><p class="mut">Key exchange, protocol versions, ciphers and certificates roll up into a grade with specific findings.</p></div>
+      <div class="card"><div class="ico p">4</div><h3>Export</h3><p class="mut">Download CSV, SARIF for code-scanning tools, or a CycloneDX CBOM for auditors.</p></div>
+    </div>
+    <p class="mut">New to this? Read <a href="/learn">what post-quantum cryptography is</a> or see exactly <a href="/methodology">what we test and how we score it</a>.</p>
+  </section>
 </main>
+
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -112,31 +51,27 @@ async function api(path,params){
 }
 const chips=o=>Object.entries(o||{}).map(([k,v])=>`<span class="chip ${v?(/1\.[01]$/.test(k)?'bad':'on'):''}">${esc(k)} ${v?'✓':'–'}</span>`).join('');
 const list=a=>a&&a.length?a.map(x=>`<code>${esc(x)}</code>`).join(' '):'<span class="mut">none</span>';
+const badge=d=>`<span class="pill ${d.verdict}">${d.verdict}</span>${d.grade?`<span class="grade ${d.verdict}">${d.grade}</span><small>${d.score}/100</small>`:''}`;
 
+function dns(d){
+  return d.dnssec?`<p><small>DNSSEC: ${d.dnssec.signed?(d.dnssec.validated?'signed &amp; validated':'signed')+' ('+d.dnssec.algorithms.map(a=>esc(a.name)).join(', ')+')':'not signed'}</small></p>`:'';
+}
 function render(d,label,qs){
-  if(d.error) return `<div class="v VULNERABLE">${esc(d.error)}</div>`;
+  if(d.error) return `<div class="pill VULNERABLE">${esc(d.error)}</div>`;
+  const head=`<div class="row"><div><b>${esc(label)}</b> <small>${esc(d.host)}:${d.port}${d.cached?' · cached':''}</small></div><div>${badge(d)}</div></div>`;
+  if(d.reachable===false) return head+`<p class="mut">${esc(d.reason)}</p>`+dns(d);
   const links=['csv','sarif','cbom'].map(f=>`<a href="/api/scan?${new URLSearchParams({...qs,format:f})}">${f.toUpperCase()}</a>`).join('');
-  const head=`<div class="row"><div><b>${esc(label)}</b> <small>${esc(d.host)}:${d.port}${d.cached?' · cached':''}</small></div>
-    <div><span class="v ${d.verdict}">${d.verdict}</span>${d.grade?`<span class="grade ${d.verdict}">${d.grade}</span> <small>${d.score}/100</small>`:''}</div></div>`;
-  if(d.reachable===false) return head+`<p class="mut">${esc(d.reason)}</p>`+http(d);
-  const pq=d.pq_groups||d.pq_kex||[];
-  let h=head+`<p>${esc(d.reason)}. Post-quantum: ${list(pq)}</p>`;
+  let h=head+`<div class="meter ${d.verdict}"><i style="width:${d.score}%"></i></div><p>${esc(d.reason)}. Post-quantum: ${list(d.pq_groups||d.pq_kex)}</p>`;
   if(d.findings?.length) h+=`<ul>${d.findings.map(f=>`<li class="sev-${f.severity}"><b>${esc(f.severity)}</b> · ${esc(f.message)}</li>`).join('')}</ul>`;
   if(d.protocol==='ssh'){
     h+=`<details><summary>SSH details</summary><p><small>${esc(d.banner)}</small></p><p>Host keys: ${list(d.host_keys)}</p><p>Key exchange: ${list(d.kex)}</p><p>Ciphers: ${list(d.ciphers)}</p></details>`;
   } else {
     h+=`<p>${chips(d.versions)}</p>`;
     if(d.tls12_cipher) h+=`<p><small>TLS 1.2 cipher chosen: <code>${esc(d.tls12_cipher)}</code></small></p>`;
-    if(d.certs?.length) h+=`<details><summary>Certificate chain (${d.certs.length})</summary><table><tr><th>Subject</th><th>Key</th><th>Signature</th><th>Expires</th></tr>${d.certs.map(c=>`<tr><td>${esc(c.subject)}<br><small>by ${esc(c.issuer)}</small></td><td>${esc(c.key_algorithm)} ${esc(c.key_detail)}</td><td>${esc(c.signature_algorithm)}${c.pq_signature?' ✓PQ':''}</td><td>${esc(c.not_after.slice(0,10))}<br><small>${c.days_left}d</small></td></tr>`).join('')}</table></details>`;
+    if(d.certs?.length) h+=`<details><summary>Certificate chain (${d.certs.length})</summary><div class="tablewrap"><table><tr><th>Subject</th><th>Key</th><th>Signature</th><th>Expires</th></tr>${d.certs.map(c=>`<tr><td>${esc(c.subject)}<br><small>by ${esc(c.issuer)}</small></td><td>${esc(c.key_algorithm)} ${esc(c.key_detail)}</td><td>${esc(c.signature_algorithm)}${c.pq_signature?' ✓PQ':''}</td><td>${esc(c.not_after.slice(0,10))}<br><small>${c.days_left}d</small></td></tr>`).join('')}</table></div></details>`;
     h+=`<details><summary>All key-exchange groups</summary><p>${list(d.supported_groups)}</p></details>`;
   }
-  h+=http(d);
-  return h+`<p class="links"><small class="mut">Export:</small> ${links}</p>`;
-}
-function http(d){
-  let h='';
-  if(d.dnssec) h+=`<p><small>DNSSEC: ${d.dnssec.signed?(d.dnssec.validated?'signed &amp; validated':'signed')+' ('+d.dnssec.algorithms.map(a=>esc(a.name)).join(', ')+')':'not signed'}</small></p>`;
-  return h;
+  return h+dns(d)+`<p class="links"><small>Export:</small> ${links}</p>`;
 }
 
 $('f').onsubmit=async e=>{
@@ -153,20 +88,21 @@ $('f').onsubmit=async e=>{
     const host=raw.split(':')[0];
     out.innerHTML='<div class="card">Discovering open services…</div>';
     const disc=await api('/api/discover',{target:host});
-    if(disc.error){out.innerHTML=`<div class="card v VULNERABLE">${esc(disc.error)}</div>`;return}
+    if(disc.error){out.innerHTML=`<div class="card"><span class="pill VULNERABLE">${esc(disc.error)}</span></div>`;return}
     if(!disc.services.length){out.innerHTML='<div class="card">No common TLS, SSH or mail ports are reachable from here. If the site is behind Cloudflare, use the CLI instead. You can also try a specific protocol and port above.</div>';return}
     out.innerHTML=`<div id="sum" class="card">Scanning ${disc.services.length} service(s)…</div>`+disc.services.map((s,i)=>`<div class="card" id="svc${i}">${esc(s.label)} <small>:${s.port}</small> — probing…</div>`).join('');
     await Promise.all(disc.services.map(async(s,i)=>{
       const qs={target:`${host}:${s.port}`,protocol:s.protocol}, d=await api('/api/scan',qs);
       if(!d.error) collected.push(d);
-      $('svc'+i).innerHTML=render(d,`${s.label}`,qs);
+      $('svc'+i).innerHTML=render(d,s.label,qs);
     }));
     const ok=collected.filter(d=>d.reachable!==false&&d.verdict);
     if(!ok.length){$('sum').innerHTML='Services were open but none completed a handshake we could read.';return}
     const worst=ok.reduce((a,b)=>RANK[b.verdict]<RANK[a.verdict]?b:a);
     const low=Math.min(...ok.map(d=>d.score));
     const count=v=>ok.filter(d=>d.verdict===v).length;
-    $('sum').innerHTML=`<div class="row"><div><b>${esc(host)}</b> — overall (weakest service)</div><div><span class="v ${worst.verdict}">${worst.verdict}</span><span class="grade ${worst.verdict}">${grade(low)}</span> <small>${low}/100</small></div></div>
+    $('sum').innerHTML=`<div class="row"><div><b>${esc(host)}</b> — overall <small>(weakest service)</small></div><div><span class="pill ${worst.verdict}">${worst.verdict}</span><span class="grade ${worst.verdict}">${grade(low)}</span><small>${low}/100</small></div></div>
+      <div class="meter ${worst.verdict}"><i style="width:${low}%"></i></div>
       <p>${ok.length} service(s) scanned: <span class="READY">${count('READY')} ready</span> · <span class="PARTIAL">${count('PARTIAL')} partial</span> · <span class="VULNERABLE">${count('VULNERABLE')} vulnerable</span></p>
       <p class="links"><a href="#" id="dl">Download all results (JSON)</a></p>`;
     $('dl').onclick=ev=>{ev.preventDefault();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(collected,null,2)],{type:'application/json'}));a.download=`pqc-${host}.json`;a.click()};

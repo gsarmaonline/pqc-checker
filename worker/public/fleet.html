@@ -1,21 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PQC Checker — Fleet</title>
-<style>
-:root{color-scheme:light dark;--bg:#fafafa;--fg:#161616;--mut:#666;--card:#fff;--bd:#e2e2e2;--ok:#0a7d33;--warn:#a15c00;--bad:#c4281c;--acc:#2455d6}
-@media(prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--mut:#9a9a9a;--card:#1c1c1c;--bd:#333;--ok:#4cc27a;--warn:#e0a040;--bad:#ff6b5e;--acc:#7da2ff}}
-*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:900px;margin:0 auto;padding:32px 20px 80px}h1{margin:0 0 4px;font-size:1.5rem}h2{font-size:1.1rem;margin:0 0 10px}
-.card{margin-top:16px;padding:18px 20px;background:var(--card);border:1px solid var(--bd);border-radius:12px}
-input,select,button,textarea{font:inherit;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
-button{cursor:pointer;background:var(--fg);color:var(--bg);border:0}button.sec{background:none;color:var(--acc);border:1px solid var(--bd)}
-textarea{width:100%;min-height:80px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
-table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd)}th{color:var(--mut)}
-.READY{color:var(--ok)}.PARTIAL{color:var(--warn)}.VULNERABLE,.UNREACHABLE{color:var(--bad)}small,.mut{color:var(--mut)}a{color:var(--acc)}
-</style></head><body><main>
-<p><a href="/">← Checker</a></p>
-<h1>Fleet</h1><p class="mut">Watch hosts, re-scan every 6 hours, scan CIDR ranges, and export reports. Requires the admin token (kept only in this tab’s session storage).</p>
-<div class="card"><h2>Admin token</h2><div class="row"><input id="tok" type="password" placeholder="Bearer token" style="flex:1"><button id="save">Use</button></div><div id="err" class="VULNERABLE"></div></div>
+<link rel="stylesheet" href="/style.css"><script src="/site.js" defer></script></head><body>
+<section class="hero page-hero"><div class="wrap"><span class="badge">Fleet</span><h1>Watch and scan <em>at scale</em></h1><p class="lead">Watch hosts (re-scanned every 6 hours), scan CIDR ranges, and export reports. Needs the admin token, which is kept only in this tab’s session storage.</p></div></section>
+<main class="wrap">
+<div class="card pullc"><h2>Admin token</h2><div class="row"><input id="tok" type="password" placeholder="Bearer token" style="flex:1"><button id="save">Use</button></div><div id="err" class="VULNERABLE"></div></div>
 
 <div class="card"><h2>Watchlist</h2>
 <div class="row"><input id="wt" placeholder="host or host:port" style="flex:1"><select id="wp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option></select><button id="wadd">Add &amp; scan</button></div>

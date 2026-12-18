@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What is post-quantum cryptography? — PQC Checker</title>
+<link rel="stylesheet" href="/style.css"><script src="/site.js" defer></script>
+</head><body>
+<section class="hero page-hero"><div class="wrap">
+  <span class="badge">Learn</span>
+  <h1>What is <em>post-quantum</em> cryptography?</h1>
+  <p class="lead">Why today’s encryption has an expiry date, what replaces it, and why the clock is already running.</p>
+</div></section>
+<main class="wrap">
+<section class="block">
+  <h2>The problem</h2>
+  <p>Internet security rests on math problems that are hard for normal computers: factoring big numbers (<b>RSA</b>) and discrete logarithms (<b>Diffie-Hellman, elliptic curves, ECDSA, X25519</b>). A large, fault-tolerant <b>quantum computer</b> running <b>Shor’s algorithm</b> would solve them quickly and break every key exchange and digital signature built on them. Symmetric ciphers such as AES-256 are only mildly weakened (Grover’s algorithm) and stay safe.</p>
+  <div class="callout"><b>Harvest now, decrypt later.</b> An attacker doesn’t need a quantum computer today. They can record encrypted traffic now and decrypt it years later. Anything that must stay secret for a long time (health, legal, financial, government, source code, credentials) is already at risk if it crosses a classical-only key exchange.</div>
+</section>
+
+<section class="block">
+  <h2>The new standards</h2>
+  <p>After a multi-year competition, NIST published the first post-quantum standards in August 2024. They run on ordinary computers and are believed to resist quantum attacks.</p>
+  <div class="grid">
+    <div class="card"><div class="ico">KEM</div><h3>ML-KEM · FIPS 203</h3><p class="mut">Key establishment, from CRYSTALS-Kyber. This is what protects TLS and SSH sessions, and what we test first.</p></div>
+    <div class="card"><div class="ico g">SIG</div><h3>ML-DSA · FIPS 204</h3><p class="mut">Digital signatures, from CRYSTALS-Dilithium. For certificates, code signing, SSH host keys.</p></div>
+    <div class="card"><div class="ico p">HASH</div><h3>SLH-DSA · FIPS 205</h3><p class="mut">Hash-based signatures, from SPHINCS+. A conservative backup that relies only on hash functions.</p></div>
+  </div>
+</section>
+
+<section class="block">
+  <h2>Hybrid key exchange</h2>
+  <p>Browsers, CDNs and OpenSSH don’t swap the old algorithms out. They <b>combine</b> a classical one with a post-quantum one, such as <code>X25519MLKEM768</code> (X25519 + ML-KEM-768). The session stays secure if <i>either</i> half holds, so you gain quantum resistance without betting everything on a young algorithm. Recent OpenSSL and OpenSSH releases ship these hybrids, and major browsers and CDNs already negotiate them.</p>
+</section>
+
+<section class="block">
+  <h2>Key exchange first, signatures later</h2>
+  <p>Key exchange is urgent because captured traffic can be decrypted retroactively. Signatures are different: forging one only helps an attacker who has a quantum computer <i>at the moment of the handshake</i>. That makes certificate and host-key migration slower and less urgent, and public CAs don’t yet issue post-quantum certificates at scale. That’s why this tool weights key exchange most heavily and reports authentication separately.</p>
+  <div class="callout warn">NIST’s draft transition guidance (IR 8547) proposes deprecating RSA and elliptic-curve algorithms by <b>2030</b> and disallowing them by <b>2035</b>.</div>
+</section>
+
+<section class="block">
+  <h2>What to do</h2>
+  <ul>
+    <li><b>Inventory</b> where you terminate TLS and SSH, including CDNs, load balancers, mail and VPN gateways. This tool’s “All services” mode is a quick start.</li>
+    <li><b>Enable hybrid key exchange</b> (<code>X25519MLKEM768</code>) in your TLS stack and <code>mlkem768x25519-sha256</code> in OpenSSH. Upgrading libraries is often all it takes.</li>
+    <li><b>Retire legacy</b>: TLS 1.0/1.1, 3DES/RC4, SHA-1 certificates, static-RSA suites. PQ key exchange needs TLS 1.3.</li>
+    <li><b>Plan for certificates and signing keys</b>: watch for ML-DSA support from your CA and HSM vendors, and favour crypto agility.</li>
+    <li><b>Track it</b> over time: watch hosts, get alerts when a verdict changes, and export a CBOM for audits.</li>
+  </ul>
+  <p><a href="/">Check a server now →</a> &nbsp; <a href="/methodology">See exactly what we test →</a></p>
+</section>
+</main></body></html>
