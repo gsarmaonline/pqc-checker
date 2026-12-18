@@ -3,6 +3,8 @@ import { DEFAULT_PORT, Env, PROTOS, Proto, ScanMsg, runScan } from "./scan";
 import { parseTarget, validateHost, validateTarget } from "./guard";
 import { SERVICE_PORTS, discover } from "./discover";
 import { exportResponse } from "./exports";
+import { configureTunnel } from "./net";
+export { Tunnel } from "./tunnel-container";
 import { adminAuth, consume, cron, handleBulk, handleEvents, handleJob, handleWatch } from "./fleet";
 
 const json = (data: unknown, status = 200) =>
@@ -28,6 +30,7 @@ async function limited(req: Request, env: Env): Promise<boolean> {
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    configureTunnel(env);
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -90,6 +93,6 @@ export default {
     return json({ error: "not found" }, 404);
   },
 
-  queue: (batch: MessageBatch<ScanMsg>, env: Env) => consume(batch, env),
-  scheduled: (_c: ScheduledController, env: Env, ctx: ExecutionContext) => { ctx.waitUntil(cron(env)); },
+  queue: (batch: MessageBatch<ScanMsg>, env: Env) => { configureTunnel(env); return consume(batch, env); },
+  scheduled: (_c: ScheduledController, env: Env, ctx: ExecutionContext) => { configureTunnel(env); ctx.waitUntil(cron(env)); },
 } satisfies ExportedHandler<Env, ScanMsg>;

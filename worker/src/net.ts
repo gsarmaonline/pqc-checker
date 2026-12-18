@@ -1,4 +1,10 @@
 import { connect } from "cloudflare:sockets";
+import { SocketLike, TunnelEnv, tunnelDial } from "./tunnel";
+
+let tunnelEnv: TunnelEnv | undefined;
+/** Enable the container-tunnel fallback for hosts Workers cannot reach directly (Cloudflare-proxied). */
+export function configureTunnel(env: TunnelEnv) { tunnelEnv = env; }
+
 
 /** Buffered reader: keeps surplus bytes from each network chunk for later reads. */
 export class BufReader {
@@ -56,8 +62,8 @@ export type Progress = (msg: string, level?: "ok" | "warn" | "bad" | "info") => 
 
 export const CONNECT_TIMEOUT_MS = 3000;
 
-/** Open a TCP connection, failing fast if it doesn't establish. */
-export async function dial(host: string, port: number, ms = CONNECT_TIMEOUT_MS): Promise<ReturnType<typeof connect>> {
+/** Open a TCP connection, failing fast if it doesn't establish. Falls back to the container tunnel for Cloudflare-proxied targets. */
+export async function dial(host: string, port: number, ms = CONNECT_TIMEOUT_MS): Promise<SocketLike> {
   const s = connect({ hostname: host, port }, { secureTransport: "off", allowHalfOpen: false });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -68,6 +74,7 @@ export async function dial(host: string, port: number, ms = CONNECT_TIMEOUT_MS):
   } catch (e) {
     // Don't await: close() on a still-connecting socket blocks until the OS gives up (~20s).
     s.close().catch(() => {});
+    if (tunnelEnv?.TUNNEL && describeError(e).state === "blocked") return tunnelDial(tunnelEnv, host, port);
     throw e;
   } finally { clearTimeout(timer); }
   return s;

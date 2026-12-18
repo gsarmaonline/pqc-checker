@@ -17,5 +17,10 @@
     "consumers": [{ "queue": "pqc-scans", "max_batch_size": 1, "max_retries": 2 }]
   },
   "triggers": { "crons": ["0 */6 * * *"] },
+  "containers": [
+    { "class_name": "Tunnel", "image": "./container/Dockerfile", "max_instances": 1, "instance_type": "lite" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "TUNNEL", "class_name": "Tunnel" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tunnel"] }],
   "observability": { "enabled": true }
 }
