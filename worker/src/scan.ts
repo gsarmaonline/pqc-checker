@@ -1,13 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { checkTLS } from "./tls";
 import { checkSSH } from "./ssh";
-import { checkDnssec } from "./dns";
+import { checkDnssec, DohCache } from "./dns";
+import { dnsContext, dnsFindings } from "./dnsinfo";
+import { compliance } from "./compliance";
 import { assessSSH, assessTLS } from "./score";
 import type { Progress, StartTLS } from "./net";
 
-export type Proto = "tls" | "ssh" | "smtp" | "imap" | "pop3";
-export const PROTOS: Proto[] = ["tls", "ssh", "smtp", "imap", "pop3"];
-export const DEFAULT_PORT: Record<Proto, number> = { tls: 443, ssh: 22, smtp: 587, imap: 143, pop3: 110 };
+export type Proto = "tls" | "ssh" | "smtp" | "imap" | "pop3" | "postgres" | "ldap" | "xmpp";
+export const PROTOS: Proto[] = ["tls", "ssh", "smtp", "imap", "pop3", "postgres", "ldap", "xmpp"];
+export const DEFAULT_PORT: Record<Proto, number> = { tls: 443, ssh: 22, smtp: 587, imap: 143, pop3: 110, postgres: 5432, ldap: 389, xmpp: 5222 };
+const STARTTLS_PROTOS: Proto[] = ["smtp", "imap", "pop3", "postgres", "ldap", "xmpp"];
 
 export interface Env {
   DB: D1Database;
@@ -44,28 +47,37 @@ async function persist(env: Env, r: any, job?: string) {
 }
 
 export async function runScan(env: Env, protocol: Proto, host: string, port: number, opts: { fresh?: boolean; job?: string; progress?: Progress } = {}): Promise<any> {
-  const key = `scan:v2:${protocol}:${host}:${port}`;
+  const key = `scan:v3:${protocol}:${host}:${port}`;
   const progress: Progress = opts.progress ?? (() => {});
   if (!opts.fresh) {
     const hit = await env.CACHE.get(key, "json");
     if (hit) { progress("Served from the 10-minute cache", "info"); return { ...(hit as object), cached: true }; }
   }
   const isSSH = protocol === "ssh";
-  const starttls = protocol === "smtp" || protocol === "imap" || protocol === "pop3" ? (protocol as StartTLS) : undefined;
-  const [raw, dnssec] = await Promise.all([
+  const starttls = STARTTLS_PROTOS.includes(protocol) ? (protocol as StartTLS) : undefined;
+  const dcache: DohCache = new Map();
+  const [raw, dnssec, dnsctx] = await Promise.all([
     isSSH ? checkSSH(host, port, 5000, progress) : checkTLS(host, port, 5000, starttls, progress),
-    checkDnssec(host).then((d) => {
+    checkDnssec(host, dcache).then((d) => {
       if (d) progress(`DNSSEC · ${d.signed ? (d.validated ? "signed and validated" : "signed") : "not signed"}${d.algorithms.length ? " (" + d.algorithms.map((a) => a.name).join(", ") + ")" : ""}`, "info");
       return d;
     }),
+    dnsContext(host, port, protocol, dcache).catch(() => null).then((c) => {
+      if (c?.provider) progress(`DNS · served via ${c.provider.name} (${c.provider.via} ${c.provider.evidence})`, "info");
+      if (c?.https_rr?.present) progress(`DNS · HTTPS record: ${c.https_rr.alpn.join(",") || "present"}${c.https_rr.ech ? " + ECH" : ""}`, "info");
+      if (c?.mail) progress(`DNS · mail: MTA-STS ${c.mail.mta_sts.policy ? "present" : "absent"}, DANE ${c.mail.dane ? "present" : "absent"}`, "info");
+      return c;
+    }),
   ]);
   if (!raw.reachable) {
-    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: `Could not connect: ${(raw as any).connect_error ?? (raw as any).error ?? "no response"}`, hint: /Cloudflare/.test(String((raw as any).connect_error ?? "")) ? "Run the open-source CLI from your own machine to test hosts behind Cloudflare." : "Check the port is open and not firewalled to Cloudflare\u2019s network.", dnssec, error: (raw as any).connect_error ?? (raw as any).error, findings: [], scanned_at: new Date().toISOString() };
+    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: `Could not connect: ${(raw as any).connect_error ?? (raw as any).error ?? "no response"}`, hint: /Cloudflare/.test(String((raw as any).connect_error ?? "")) ? "Run the open-source CLI from your own machine to test hosts behind Cloudflare." : "Check the port is open and not firewalled to Cloudflare\u2019s network.", dnssec, error: (raw as any).connect_error ?? (raw as any).error, dns: dnsctx, findings: [], scanned_at: new Date().toISOString() };
     if (opts.job) await persist(env, dead, opts.job);
     return dead;
   }
   const a = isSSH ? assessSSH(raw) : assessTLS(raw);
-  const result = { ...raw, ...a, dnssec, scanned_at: new Date().toISOString() };
+  const result: any = { ...raw, ...a, dnssec, dns: dnsctx, scanned_at: new Date().toISOString() };
+  result.findings = [...a.findings, ...dnsFindings(dnsctx)];
+  result.compliance = compliance(result);
   await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: CACHE_TTL });
   await persist(env, result, opts.job);
   return result;

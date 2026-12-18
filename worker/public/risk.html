@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quantum risk calculator — PQC Checker</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#5b5bf0">
+<link rel="stylesheet" href="/style.css"><script src="/site.js" defer></script>
+</head><body>
+<section class="hero page-hero"><div class="wrap">
+  <span class="badge">Risk calculator</span>
+  <h1>Do you need to <em>move now</em>?</h1>
+  <p class="lead">Mosca’s inequality: if the time your data must stay secret (X) plus the time your migration takes (Y) is longer than the time until a quantum computer can break today’s encryption (Z), you’re already exposed.</p>
+</div></section>
+<main class="wrap">
+<div class="card pullc">
+  <div class="grid">
+    <div><label><b>X · Shelf life</b> <small>years the data must stay secret</small></label><div class="big"><span id="xv"></span> yrs</div><input id="x" type="range" min="0" max="60" step="1"></div>
+    <div><label><b>Y · Migration time</b> <small>years to finish moving to PQC</small></label><div class="big"><span id="yv"></span> yrs</div><input id="y" type="range" min="0" max="20" step="1"></div>
+    <div><label><b>Z · Quantum arrival</b> <small>years until a quantum computer breaks RSA/ECC</small></label><div class="big"><span id="zv"></span> yrs</div><input id="z" type="range" min="3" max="40" step="1"></div>
+  </div>
+  <p class="row"><span class="mut">Typical shelf life:</span>
+    <button class="sec" data-p="1">Session traffic</button><button class="sec" data-p="7">Financial records</button><button class="sec" data-p="15">Trade secrets</button><button class="sec" data-p="30">Health &amp; identity</button><button class="sec" data-p="50">Government secrets</button></p>
+</div>
+
+<div class="card" id="res"></div>
+
+<div class="card"><h2>Timeline</h2><div class="tl" id="tl"></div><p class="mut" id="tlcap"></p>
+  <p class="links"><button id="share" class="sec">Copy shareable link</button> <small id="copied"></small></p></div>
+
+<section class="block">
+  <h2>How to read this</h2>
+  <ul>
+    <li><b>Z is an assumption, not a fact.</b> Nobody knows when a cryptographically relevant quantum computer will exist. Expert surveys range from the early 2030s to well past 2040, with a long tail. Try several values; if the answer flips between them, that is itself the finding.</li>
+    <li><b>Why it matters now.</b> Attackers can record encrypted traffic today and decrypt it later (“harvest now, decrypt later”). Data captured <i>this year</i> with a long shelf life is already at risk, regardless of when you finish migrating.</li>
+    <li><b>Migration time (Y)</b> includes inventory, vendor updates, testing and rollout. Large organizations often need 5–10 years.</li>
+    <li>Key exchange (confidentiality) is the urgent part. Signatures and certificates matter later, since they can’t be retroactively broken for past sessions.</li>
+  </ul>
+  <p><a href="/">Check a real server →</a> &nbsp; <a href="/learn">Learn what PQC is →</a></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const Y0=new Date().getFullYear();
+const q=new URLSearchParams(location.search);
+const num=(k,d,lo,hi)=>{const v=Number(q.get(k));return Number.isFinite(v)&&q.has(k)?Math.min(hi,Math.max(lo,v)):d};
+$('x').value=num('x',10,0,60);$('y').value=num('y',5,0,20);$('z').value=num('z',12,3,40);
+function calc(){
+  const x=+$('x').value,y=+$('y').value,z=+$('z').value;
+  $('xv').textContent=x;$('yv').textContent=y;$('zv').textContent=z;
+  const exposed=x+y>z,over=x+y-z,latest=z-x-y;
+  const harvestNow=x>z;
+  let h;
+  if(!exposed) h=`<div class="big READY">Not exposed (yet)</div><p>X + Y = ${x+y} years, which is within Z = ${z}. You have about <b>${latest} year${latest===1?'':'s'}</b> of slack: start migrating by <b>${Y0+latest}</b> at the latest, or you’ll cross the line.</p>`;
+  else h=`<div class="big VULNERABLE">Exposed by ${over} year${over===1?'':'s'}</div><p>X + Y = ${x+y} years exceeds Z = ${z}. To have finished in time you should have started <b>${-latest} year${-latest===1?'':'s'} ago</b> (${Y0+latest}). Data sent during migration will still need to be secret when a quantum computer arrives.</p>`;
+  if(harvestNow) h+=`<p class="VULNERABLE"><b>Harvest-now-decrypt-later applies today.</b> Even with instant migration, data that must stay secret for ${x} years outlives the ${z}-year estimate, so anything an attacker records now is at risk.</p>`;
+  $('res').innerHTML=h;
+  // timeline
+  const span=Math.max(x+y,z)*1.08||1,pc=v=>(100*v/span)+'%';
+  $('tl').innerHTML=`<span style="left:0;width:${pc(y)};background:var(--acc)">${y?'Migration · '+y+'y':''}</span><span style="left:${pc(y)};width:${pc(x)};background:${exposed?'var(--bad)':'var(--ok)'}">Data must stay secret · ${x}y</span><span style="left:calc(${pc(z)} - 2px);width:4px;background:var(--fg)"></span>`;
+  $('tlcap').textContent=`Today (${Y0}) → black line: assumed quantum arrival in ${Y0+z}. The bar runs to ${Y0+x+y}, the last year captured data would still need protection.`;
+  const u=new URL(location.href);u.search=new URLSearchParams({x,y,z});history.replaceState(null,'',u);
+}
+['x','y','z'].forEach(i=>$(i).oninput=calc);
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{$('x').value=b.dataset.p;calc()});
+$('share').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('copied').textContent='Copied.'}catch{$('copied').textContent='Copy the address bar URL.'}};
+calc();
+</script></body></html>

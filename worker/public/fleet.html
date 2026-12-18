@@ -8,13 +8,13 @@
 <div class="card pullc"><h2>Admin token</h2><div class="row"><input id="tok" type="password" placeholder="Bearer token" style="flex:1"><button id="save">Use</button></div><div id="err" class="VULNERABLE"></div></div>
 
 <div class="card"><h2>Watchlist</h2>
-<div class="row"><input id="wt" placeholder="host or host:port" style="flex:1"><select id="wp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option></select><button id="wadd">Add &amp; scan</button></div>
+<div class="row"><input id="wt" placeholder="host or host:port" style="flex:1"><select id="wp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option><option>ldap</option><option>postgres</option><option>xmpp</option></select><button id="wadd">Add &amp; scan</button></div>
 <table id="wl"></table>
 <div class="row"><span class="mut">Export:</span><button class="sec" data-ex="csv">CSV</button><button class="sec" data-ex="sarif">SARIF</button><button class="sec" data-ex="cbom">CBOM</button></div></div>
 
 <div class="card"><h2>Bulk / CIDR scan</h2>
 <textarea id="bt" placeholder="One host per line (optional)"></textarea>
-<div class="row"><input id="bc" placeholder="CIDR e.g. 203.0.113.0/28 (/24–/32)"><select id="bp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option></select><input id="bports" placeholder="ports e.g. 443,8443 (optional)"><button id="bgo">Start</button></div>
+<div class="row"><input id="bc" placeholder="CIDR e.g. 203.0.113.0/28 (/24–/32)"><select id="bp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option><option>ldap</option><option>postgres</option><option>xmpp</option></select><input id="bports" placeholder="ports e.g. 443,8443 (optional)"><button id="bgo">Start</button></div>
 <div id="job" class="mut"></div></div>
 
 <div class="card"><h2>Recent changes</h2><table id="ev"></table></div>

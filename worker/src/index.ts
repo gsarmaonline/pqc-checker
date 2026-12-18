@@ -3,6 +3,7 @@ import { DEFAULT_PORT, Env, PROTOS, Proto, ScanMsg, runScan } from "./scan";
 import { parseTarget, validateHost, validateTarget } from "./guard";
 import { SERVICE_PORTS, discover } from "./discover";
 import { exportResponse } from "./exports";
+import { latestAdoption, publishAdoption, startAdoption } from "./adoption";
 import { adminAuth, consume, cron, handleBulk, handleEvents, handleJob, handleWatch } from "./fleet";
 
 const json = (data: unknown, status = 200) =>
@@ -78,10 +79,14 @@ export default {
       return json({ host, port, history: results });
     }
 
+    if (url.pathname === "/api/adoption" && req.method === "GET") return latestAdoption(env);
+
     // Fleet / admin endpoints (bearer token)
-    if (/^\/api\/(watch|bulk|job|events)/.test(url.pathname)) {
+    if (/^\/api\/(watch|bulk|job|events|adoption)/.test(url.pathname)) {
       const denied = adminAuth(req, env);
       if (denied) return denied;
+      if (url.pathname === "/api/adoption/start" && req.method === "POST") return startAdoption(req, env);
+      if (url.pathname === "/api/adoption/publish" && req.method === "POST") return publishAdoption(env, url);
       if (url.pathname.startsWith("/api/watch")) return handleWatch(req, env, url);
       if (url.pathname === "/api/bulk" && req.method === "POST") return handleBulk(req, env);
       if (url.pathname === "/api/job") return handleJob(env, url);

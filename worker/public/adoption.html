@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PQ adoption report — PQC Checker</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#5b5bf0">
+<link rel="stylesheet" href="/style.css"><script src="/site.js" defer></script>
+</head><body>
+<section class="hero page-hero"><div class="wrap">
+  <span class="badge">Adoption report</span>
+  <h1>How many top sites are <em>quantum-ready</em>?</h1>
+  <p class="lead">We scan a public top-sites list with the same checks as the checker and publish only aggregate numbers. No individual site results are shown.</p>
+</div></section>
+<main class="wrap">
+<div id="rep"><div class="card"><span class="spin"></span>Loading…</div></div>
+
+<section class="block">
+  <h2>How to read this</h2>
+  <div class="callout warn"><ul>
+    <li><b>Coverage is incomplete and biased.</b> Our scanner runs on Cloudflare Workers, which cannot open raw connections to sites proxied by Cloudflare. Those sites are counted separately as “not measurable” and <i>excluded</i> from the percentage, so the headline describes sites we could reach, not the whole list.</li>
+    <li><b>Ready</b> means a hybrid or pure post-quantum key exchange can be negotiated (usually X25519MLKEM768). <b>Verified</b> means we also completed a real handshake with it, so it works end to end rather than merely being advertised.</li>
+    <li>We probe the bare domain on port 443 once from one location. CDNs can answer differently by region, SNI and client, and sites that only serve <code>www.</code> will show as unreachable.</li>
+    <li>Source list: <a href="https://tranco-list.eu" target="_blank" rel="noopener">Tranco</a>, a research-oriented ranking combining several providers.</li>
+  </ul></div>
+  <p><a href="/methodology">Full methodology →</a></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=(n,d)=>d?(Math.round(1000*n/d)/10).toFixed(1)+'%':'–';
+fetch('/api/adoption').then(r=>r.json()).then(({report:r,published_at})=>{
+  if(!r){$('rep').innerHTML='<div class="card"><b>No report published yet.</b><p class="mut">Run a scan with <code>POST /api/adoption/start</code>, then publish it with <code>POST /api/adoption/publish</code>.</p></div>';return}
+  const R=r.reachable,v=r.verdicts;
+  const kpi=(big,label,sub)=>`<div class="card"><div class="big">${big}</div><b>${label}</b><p class="mut">${sub}</p></div>`;
+  const text=`${pct(v.ready,R)} of the ${R.toLocaleString()} reachable sites in the ${esc(r.source)} negotiate post-quantum key exchange. ${pct(r.tls13,R)} support TLS 1.3. (${r.unreachable.behind_cloudflare.toLocaleString()} Cloudflare-proxied sites could not be measured.)`;
+  $('rep').innerHTML=`<p class="mut">${esc(r.source)} · scanned ${esc(String(r.scanned_at).slice(0,10))} · ${r.completed.toLocaleString()} of ${r.requested.toLocaleString()} scans completed</p>
+  <div class="kpis">
+    ${kpi('<span class="READY">'+pct(v.ready,R)+'</span>','Post-quantum ready','of '+R.toLocaleString()+' reachable sites ('+v.ready.toLocaleString()+')')}
+    ${kpi(pct(r.pq_handshake_verified,R),'Verified end to end','real ML-KEM handshake completed')}
+    ${kpi(pct(r.tls13,R),'TLS 1.3','required for post-quantum key exchange')}
+    ${kpi('<span class="VULNERABLE">'+pct(r.legacy_tls,R)+'</span>','Still allow TLS 1.0/1.1','deprecated since 2021')}
+  </div>
+  <div class="card"><h2>Breakdown</h2><div class="tablewrap"><table>
+   <tr><th>Measure</th><th>Sites</th><th>Share of reachable</th></tr>
+   <tr><td>Ready (hybrid/PQ key exchange)</td><td>${v.ready}</td><td>${pct(v.ready,R)}</td></tr>
+   <tr><td>Partial (only deprecated Kyber draft, or advertised but handshake failed, or classical group preferred)</td><td>${v.partial}</td><td>${pct(v.partial,R)}</td></tr>
+   <tr><td>Vulnerable (classical only)</td><td>${v.vulnerable}</td><td>${pct(v.vulnerable,R)}</td></tr>
+   <tr><td>Prefer post-quantum when offered both</td><td>${r.group_preference.pq}</td><td>${pct(r.group_preference.pq,R)}</td></tr>
+   <tr><td>Prefer classical even when PQ is listed first</td><td>${r.group_preference.classical}</td><td>${pct(r.group_preference.classical,R)}</td></tr>
+   <tr><td>Large ClientHello dropped (middlebox)</td><td>${r.large_hello_blocked}</td><td>${pct(r.large_hello_blocked,R)}</td></tr>
+   <tr><td>Served via a detected CDN/platform</td><td>${r.via_cdn}</td><td>${pct(r.via_cdn,R)}</td></tr>
+   <tr><td>HTTP/3 advertised (DNS HTTPS record)</td><td>${r.http3_advertised}</td><td>${pct(r.http3_advertised,R)}</td></tr>
+   <tr><td>ECH advertised</td><td>${r.ech_advertised}</td><td>${pct(r.ech_advertised,R)}</td></tr>
+   <tr><td>Short-lived leaf certificates (≤100 days)</td><td>${r.short_lived_certs}</td><td>${pct(r.short_lived_certs,R)}</td></tr>
+   <tr><td><i>Not measurable: behind Cloudflare proxy</i></td><td>${r.unreachable.behind_cloudflare}</td><td>excluded</td></tr>
+   <tr><td><i>No TLS service reachable on the bare domain</i></td><td>${r.unreachable.other}</td><td>excluded</td></tr>
+  </table></div></div>
+  <div class="card"><h2>Share</h2><p>${esc(text)}</p><button class="sec" id="cp">Copy text</button> <small id="cd"></small></div>`;
+  $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(text+' '+location.href);$('cd').textContent='Copied.'}catch{}};
+}).catch(()=>{$('rep').innerHTML='<div class="card VULNERABLE">Could not load the report.</div>'});
+</script></body></html>
