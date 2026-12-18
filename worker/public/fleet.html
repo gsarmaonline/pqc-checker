@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PQC Checker — Fleet</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafafa;--fg:#161616;--mut:#666;--card:#fff;--bd:#e2e2e2;--ok:#0a7d33;--warn:#a15c00;--bad:#c4281c;--acc:#2455d6}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--mut:#9a9a9a;--card:#1c1c1c;--bd:#333;--ok:#4cc27a;--warn:#e0a040;--bad:#ff6b5e;--acc:#7da2ff}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:900px;margin:0 auto;padding:32px 20px 80px}h1{margin:0 0 4px;font-size:1.5rem}h2{font-size:1.1rem;margin:0 0 10px}
+.card{margin-top:16px;padding:18px 20px;background:var(--card);border:1px solid var(--bd);border-radius:12px}
+input,select,button,textarea{font:inherit;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
+button{cursor:pointer;background:var(--fg);color:var(--bg);border:0}button.sec{background:none;color:var(--acc);border:1px solid var(--bd)}
+textarea{width:100%;min-height:80px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd)}th{color:var(--mut)}
+.READY{color:var(--ok)}.PARTIAL{color:var(--warn)}.VULNERABLE,.UNREACHABLE{color:var(--bad)}small,.mut{color:var(--mut)}a{color:var(--acc)}
+</style></head><body><main>
+<p><a href="/">← Checker</a></p>
+<h1>Fleet</h1><p class="mut">Watch hosts, re-scan every 6 hours, scan CIDR ranges, and export reports. Requires the admin token (kept only in this tab’s session storage).</p>
+<div class="card"><h2>Admin token</h2><div class="row"><input id="tok" type="password" placeholder="Bearer token" style="flex:1"><button id="save">Use</button></div><div id="err" class="VULNERABLE"></div></div>
+
+<div class="card"><h2>Watchlist</h2>
+<div class="row"><input id="wt" placeholder="host or host:port" style="flex:1"><select id="wp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option></select><button id="wadd">Add &amp; scan</button></div>
+<table id="wl"></table>
+<div class="row"><span class="mut">Export:</span><button class="sec" data-ex="csv">CSV</button><button class="sec" data-ex="sarif">SARIF</button><button class="sec" data-ex="cbom">CBOM</button></div></div>
+
+<div class="card"><h2>Bulk / CIDR scan</h2>
+<textarea id="bt" placeholder="One host per line (optional)"></textarea>
+<div class="row"><input id="bc" placeholder="CIDR e.g. 203.0.113.0/28 (/24–/32)"><select id="bp"><option>tls</option><option>ssh</option><option>smtp</option><option>imap</option><option>pop3</option></select><input id="bports" placeholder="ports e.g. 443,8443 (optional)"><button id="bgo">Start</button></div>
+<div id="job" class="mut"></div></div>
+
+<div class="card"><h2>Recent changes</h2><table id="ev"></table></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('tok').value=sessionStorage.getItem('tok')||'';
+const call=async(path,opt={})=>{const r=await fetch(path,{...opt,headers:{...(opt.headers||{}),authorization:'Bearer '+(sessionStorage.getItem('tok')||''),'content-type':'application/json'}});
+  if(r.status===401||r.status===503){$('err').textContent=(await r.json()).error;throw 0}$('err').textContent='';return r};
+async function load(){
+  try{
+    const w=(await (await call('/api/watch')).json()).watchlist;
+    $('wl').innerHTML='<tr><th>Host</th><th>Proto</th><th>Verdict</th><th>Score</th><th>Last scan</th><th></th></tr>'+(w.map(x=>`<tr><td>${esc(x.host)}:${x.port}</td><td>${esc(x.protocol)}</td><td class="${esc(x.verdict)}">${esc(x.verdict||'pending')}</td><td>${x.score??''} ${esc(x.grade||'')}</td><td><small>${esc(x.last_scan||'')}</small></td><td><button class="sec" data-del="${x.id}">remove</button></td></tr>`).join('')||'<tr><td colspan=6 class="mut">Nothing watched yet</td></tr>');
+    const e=(await (await call('/api/events')).json()).events;
+    $('ev').innerHTML='<tr><th>When</th><th>Host</th><th>Change</th></tr>'+(e.map(x=>`<tr><td><small>${esc(x.at)}</small></td><td>${esc(x.host)}:${x.port}</td><td>${esc(x.from_verdict||'new')} → <b class="${esc(x.to_verdict)}">${esc(x.to_verdict)}</b></td></tr>`).join('')||'<tr><td colspan=3 class="mut">No changes yet</td></tr>');
+  }catch{}
+}
+$('save').onclick=()=>{sessionStorage.setItem('tok',$('tok').value.trim());load()};
+$('wadd').onclick=async()=>{await call('/api/watch',{method:'POST',body:JSON.stringify({target:$('wt').value,protocol:$('wp').value})}).catch(()=>{});$('wt').value='';setTimeout(load,3000);load()};
+document.addEventListener('click',async e=>{
+  if(e.target.dataset.del){await call('/api/watch?id='+e.target.dataset.del,{method:'DELETE'});load()}
+  if(e.target.dataset.ex){const r=await call('/api/watch/export?format='+e.target.dataset.ex);const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pqc-fleet.'+(e.target.dataset.ex==='cbom'?'json':e.target.dataset.ex);a.click()}
+});
+let poll;
+$('bgo').onclick=async()=>{
+  const body={protocol:$('bp').value,targets:$('bt').value.split('\n').map(s=>s.trim()).filter(Boolean),cidr:$('bc').value.trim()||undefined,ports:$('bports').value.split(',').map(s=>+s.trim()).filter(Boolean)};
+  const r=await call('/api/bulk',{method:'POST',body:JSON.stringify(body)}); const j=await r.json();
+  if(j.error){$('job').textContent=j.error;return}
+  clearInterval(poll);
+  const tick=async()=>{const s=await (await call('/api/job?id='+j.job)).json();
+    $('job').innerHTML=`Job <code>${esc(j.job.slice(0,8))}</code>: ${s.done}/${s.total} done — `+Object.entries(s.by_verdict).map(([k,v])=>`<span class="${esc(k)}">${esc(k)} ${v}</span>`).join(' · ')+(s.done>=s.total?` · <a href="#" id="jx">download CSV</a>`:'');
+    if(s.done>=s.total){clearInterval(poll);$('jx').onclick=async ev=>{ev.preventDefault();const r=await call('/api/job?format=csv&id='+j.job);const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='pqc-job.csv';a.click()}}};
+  poll=setInterval(tick,3000);tick();
+};
+if(sessionStorage.getItem('tok'))load();
+</script></body></html>

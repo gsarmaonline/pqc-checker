@@ -1,0 +1,68 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { checkTLS } from "./tls";
+import { checkSSH } from "./ssh";
+import { checkDnssec } from "./dns";
+import { assessSSH, assessTLS } from "./score";
+import type { StartTLS } from "./net";
+
+export type Proto = "tls" | "ssh" | "smtp" | "imap" | "pop3";
+export const PROTOS: Proto[] = ["tls", "ssh", "smtp", "imap", "pop3"];
+export const DEFAULT_PORT: Record<Proto, number> = { tls: 443, ssh: 22, smtp: 587, imap: 143, pop3: 110 };
+
+export interface Env {
+  DB: D1Database;
+  CACHE: KVNamespace;
+  LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  ASSETS: Fetcher;
+  SCAN_QUEUE: Queue<ScanMsg>;
+  ADMIN_TOKEN?: string;
+  ALERT_WEBHOOK_URL?: string;
+}
+export interface ScanMsg { protocol: Proto; host: string; port: number; job?: string }
+
+const CACHE_TTL = 600;
+
+async function notify(env: Env, text: string, extra: object) {
+  const u = env.ALERT_WEBHOOK_URL;
+  if (!u || !u.startsWith("https://")) return;
+  try { await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...extra }) }); } catch {}
+}
+
+async function persist(env: Env, r: any, job?: string) {
+  const prev = await env.DB.prepare("SELECT verdict, score FROM scans WHERE host=? AND port=? AND protocol=? AND verdict != 'UNREACHABLE' ORDER BY id DESC LIMIT 1")
+    .bind(r.host, r.port, r.protocol).first<{ verdict: string; score: number | null }>();
+  await env.DB.prepare("INSERT INTO scans (host, port, protocol, verdict, detail, score, grade, job_id) VALUES (?,?,?,?,?,?,?,?)")
+    .bind(r.host, r.port, r.protocol, r.verdict, JSON.stringify(r), r.score ?? null, r.grade ?? null, job ?? null).run();
+  if (r.verdict !== "UNREACHABLE" && (!prev || prev.verdict !== r.verdict)) {
+    await env.DB.prepare("INSERT INTO events (host, port, protocol, from_verdict, to_verdict, from_score, to_score) VALUES (?,?,?,?,?,?,?)")
+      .bind(r.host, r.port, r.protocol, prev?.verdict ?? null, r.verdict, prev?.score ?? null, r.score ?? null).run();
+    if (prev) {
+      const better = r.verdict === "READY" || (r.verdict === "PARTIAL" && prev.verdict === "VULNERABLE");
+      await notify(env, `${better ? "✅" : "⚠️"} ${r.host}:${r.port} (${r.protocol}) ${prev.verdict} → ${r.verdict} (score ${r.score})`, { host: r.host, port: r.port, from: prev.verdict, to: r.verdict });
+    }
+  }
+}
+
+export async function runScan(env: Env, protocol: Proto, host: string, port: number, opts: { fresh?: boolean; job?: string } = {}): Promise<any> {
+  const key = `scan:v2:${protocol}:${host}:${port}`;
+  if (!opts.fresh) {
+    const hit = await env.CACHE.get(key, "json");
+    if (hit) return { ...(hit as object), cached: true };
+  }
+  const isSSH = protocol === "ssh";
+  const starttls = protocol === "smtp" || protocol === "imap" || protocol === "pop3" ? (protocol as StartTLS) : undefined;
+  const [raw, dnssec] = await Promise.all([
+    isSSH ? checkSSH(host, port) : checkTLS(host, port, 5000, starttls),
+    checkDnssec(host),
+  ]);
+  if (!raw.reachable) {
+    const dead = { protocol, host, port, reachable: false, verdict: "UNREACHABLE", reason: "no response. Sites proxied by Cloudflare cannot be probed from a Worker; use the CLI.", dnssec, error: (raw as any).error, findings: [], scanned_at: new Date().toISOString() };
+    if (opts.job) await persist(env, dead, opts.job);
+    return dead;
+  }
+  const a = isSSH ? assessSSH(raw) : assessTLS(raw);
+  const result = { ...raw, ...a, dnssec, scanned_at: new Date().toISOString() };
+  await env.CACHE.put(key, JSON.stringify(result), { expirationTtl: CACHE_TTL });
+  await persist(env, result, opts.job);
+  return result;
+}

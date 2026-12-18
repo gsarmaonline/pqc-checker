@@ -6,28 +6,47 @@ export const PQ_KEX = [
   "mlkem768nistp256-sha256", "mlkem1024nistp384-sha384",
 ];
 
-export function parseKexinit(payload: Uint8Array): string[] {
+export function parseKexLists(payload: Uint8Array): string[][] {
   if (payload[0] !== 20) throw new Error("not KEXINIT");
-  const n = new DataView(payload.buffer, payload.byteOffset).getUint32(17);
-  return new TextDecoder().decode(payload.subarray(21, 21 + n)).split(",");
+  const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  const lists: string[][] = [];
+  let p = 17;
+  for (let i = 0; i < 10 && p + 4 <= payload.length; i++) {
+    const n = dv.getUint32(p);
+    p += 4;
+    lists.push(new TextDecoder().decode(payload.subarray(p, p + n)).split(",").filter(Boolean));
+    p += n;
+  }
+  return lists;
 }
+export const parseKexinit = (payload: Uint8Array): string[] => parseKexLists(payload)[0];
 
 export interface SSHResult {
   protocol: "ssh"; host: string; port: number; reachable: boolean;
-  banner: string; kex: string[]; pq_kex: string[]; error?: string;
+  banner: string; kex: string[]; pq_kex: string[]; host_keys: string[]; pq_host_keys: string[];
+  ciphers: string[]; macs: string[];
+  weak: { kex: string[]; host_keys: string[]; ciphers: string[]; macs: string[] };
+  error?: string;
 }
+
+const weakKex = (k: string) => /sha1|group1-|group-exchange-sha1/.test(k);
+const weakHost = (k: string) => k === "ssh-rsa" || k === "ssh-dss";
+const weakCipher = (c: string) => /cbc|3des|arcfour|blowfish|cast128/.test(c);
+const weakMac = (m: string) => /md5|-96$|^hmac-sha1$/.test(m);
 
 export async function checkSSH(host: string, port = 22, timeoutMs = 5000): Promise<SSHResult> {
   let socket: ReturnType<typeof connect> | undefined;
-  const fail: SSHResult = { protocol: "ssh", host, port, reachable: false, banner: "", kex: [], pq_kex: [] };
+  const fail: SSHResult = {
+    protocol: "ssh", host, port, reachable: false, banner: "", kex: [], pq_kex: [], host_keys: [], pq_host_keys: [],
+    ciphers: [], macs: [], weak: { kex: [], host_keys: [], ciphers: [], macs: [] },
+  };
   try {
     socket = connect({ hostname: host, port }, { secureTransport: "off", allowHalfOpen: false });
     const reader = new BufReader(socket.readable.getReader());
-    // Read byte-by-byte until the SSH- banner line (skipping any pre-banner text).
-    let line = "", banner = "";
-    for (let i = 0; i < 4096 && !banner; i++) {
-      const b = (await reader.read(1, timeoutMs))[0];
-      if (b === 10) { if (line.startsWith("SSH-")) banner = line.trim(); line = ""; } else line += String.fromCharCode(b);
+    let banner = "";
+    for (let i = 0; i < 32 && !banner; i++) {
+      const l = await reader.readLine(timeoutMs);
+      if (l.startsWith("SSH-")) banner = l.trim();
     }
     if (!banner) return fail;
     const w = socket.writable.getWriter();
@@ -36,8 +55,16 @@ export async function checkSSH(host: string, port = 22, timeoutMs = 5000): Promi
     const len = new DataView((await reader.read(4, timeoutMs)).buffer).getUint32(0);
     if (len > 65536) return fail;
     const pkt = await reader.read(len, timeoutMs);
-    const kex = parseKexinit(pkt.subarray(1, len - pkt[0]));
-    return { protocol: "ssh", host, port, reachable: true, banner, kex, pq_kex: kex.filter((k) => PQ_KEX.includes(k)) };
+    const L = parseKexLists(pkt.subarray(1, len - pkt[0]));
+    const [kex, hk, c2s, s2c, m2s, s2m] = L;
+    const ciphers = [...new Set([...(c2s ?? []), ...(s2c ?? [])])];
+    const macs = [...new Set([...(m2s ?? []), ...(s2m ?? [])])];
+    return {
+      protocol: "ssh", host, port, reachable: true, banner, kex, pq_kex: kex.filter((k) => PQ_KEX.includes(k)),
+      host_keys: hk ?? [], pq_host_keys: (hk ?? []).filter((k) => /ml-?dsa|slh-?dsa/i.test(k)),
+      ciphers, macs,
+      weak: { kex: kex.filter(weakKex), host_keys: (hk ?? []).filter(weakHost), ciphers: ciphers.filter(weakCipher), macs: macs.filter(weakMac) },
+    };
   } catch (e) {
     return { ...fail, error: String(e) };
   } finally {
